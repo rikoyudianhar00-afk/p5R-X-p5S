@@ -12,6 +12,8 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - GPU software prototype menyediakan VRAM PS1 `1024x512`, GP0/GP1 reset, flat-fill, dan DMA upload.
 - SPU prototype menyediakan 24 voice register, sample RAM, key-on/key-off, dan mixer PCM dasar.
 - Unit test GPU/SPU berhasil dijalankan di host Linux.
+- Runtime MIPS R3000A awal dapat memuat PS-X EXE, memetakan RAM PS1 2 MiB, menjalankan subset instruksi dengan branch-delay dasar, dan menghubungkan MMIO GP0/GP1 GPU serta register dasar SPU.
+- Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
 
@@ -36,11 +38,23 @@ Untuk smoke test emitter di Linux:
 g++ -std=c++20 -O0 -c private/btn/gen/btn_recompiled.cpp -o /tmp/btn_recompiled.o
 ```
 
+Untuk test runtime MIPS dan integrasi GPU/SPU tanpa dump game:
+
+```bash
+g++ -std=c++20 -O2 -Wall -Wextra \
+  games/harvest-moon-btn/src/ps1_gpu.cpp \
+  games/harvest-moon-btn/src/ps1_spu.cpp \
+  games/harvest-moon-btn/src/ps1_runtime.cpp \
+  games/harvest-moon-btn/src/ps1_runtime_test.cpp \
+  -o /tmp/ps1_runtime_test
+/tmp/ps1_runtime_test
+```
+
 ## Batas MVP
 
 Emitter saat ini adalah fondasi decoder/codegen, bukan game yang sudah playable. Beberapa hal yang masih wajib dibuat:
 
-- MIPS branch delay slot yang akurat.
+- MIPS exception/COP0 dan branch-delay yang sepenuhnya akurat.
 - COP0 dan GTE/geometry operations.
 - BIOS/syscall/interrupt abstraction.
 - CD-ROM, DMA scheduling, GPU rasterizer lengkap, SPU ADPCM/reverb, controller, memory card.

@@ -1,0 +1,142 @@
+#include "ps1_runtime.h"
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+namespace btn::ps1 {
+namespace {
+uint32_t u32(const std::vector<uint8_t>& b, size_t p) {
+    return uint32_t(b[p]) | (uint32_t(b[p + 1]) << 8) | (uint32_t(b[p + 2]) << 16) | (uint32_t(b[p + 3]) << 24);
+}
+int32_t sx16(uint32_t x) { return static_cast<int16_t>(x & 0xffffu); }
+std::string hex32(uint32_t x) { std::ostringstream s; s << "0x" << std::hex << x; return s.str(); }
+}
+
+void Runtime::reset() {
+    ram_.assign(kRamSize, 0);
+    regs_.fill(0);
+    hi_ = lo_ = pc_ = 0;
+    steps_ = 0;
+    exe_ = {};
+    gpu_.reset();
+    spu_.reset();
+}
+
+bool Runtime::load_exe(const std::string& path, std::string& error) {
+    reset();
+    std::ifstream f(path, std::ios::binary);
+    if (!f) { error = "cannot open PS-X EXE: " + path; return false; }
+    std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), {});
+    if (file.size() < 0x800 || std::memcmp(file.data(), "PS-X EXE", 8) != 0) {
+        error = "invalid PS-X EXE header"; return false;
+    }
+    exe_.pc0 = u32(file, 0x10); exe_.gp0 = u32(file, 0x14);
+    exe_.text_addr = u32(file, 0x18); exe_.text_size = u32(file, 0x1c);
+    if (exe_.text_size > kRamSize || exe_.text_addr < kRamBase ||
+        uint64_t(exe_.text_addr - kRamBase) + exe_.text_size > kRamSize ||
+        uint64_t(0x800) + exe_.text_size > file.size()) {
+        error = "PS-X EXE text does not fit PS1 RAM"; return false;
+    }
+    std::copy_n(file.begin() + 0x800, exe_.text_size, ram_.begin() + (exe_.text_addr - kRamBase));
+    regs_[28] = 0x801ffff0u; // conventional $sp for the initial runtime
+    regs_[29] = 0x801ffff0u;
+    regs_[28] = exe_.gp0;
+    pc_ = exe_.pc0;
+    return true;
+}
+
+bool Runtime::ram_offset(uint32_t address, size_t width, size_t& offset) const {
+    if (address < kRamBase || uint64_t(address - kRamBase) + width > ram_.size()) return false;
+    offset = address - kRamBase; return true;
+}
+
+uint32_t Runtime::load32(uint32_t a, std::string& error) const {
+    if (a == 0x1f801814u) return gpu_.gp1_status();
+    size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit load at " + hex32(a); return 0; }
+    return uint32_t(ram_[o]) | (uint32_t(ram_[o+1])<<8) | (uint32_t(ram_[o+2])<<16) | (uint32_t(ram_[o+3])<<24);
+}
+uint16_t Runtime::load16(uint32_t a, std::string& error) const {
+    size_t o; if (!ram_offset(a, 2, o) || (a & 1)) { error = "invalid 16-bit load at " + hex32(a); return 0; }
+    return uint16_t(ram_[o] | (uint16_t(ram_[o+1]) << 8));
+}
+uint8_t Runtime::load8(uint32_t a, std::string& error) const {
+    size_t o; if (!ram_offset(a, 1, o)) { error = "invalid 8-bit load at " + hex32(a); return 0; }
+    return ram_[o];
+}
+void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
+    if (a == 0x1f801810u) { gpu_.write_gp0(v); return; }
+    if (a == 0x1f801814u) { gpu_.write_gp1(v); return; }
+    size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit store at " + hex32(a); return; }
+    for (int i=0;i<4;i++) ram_[o+i] = uint8_t(v >> (i*8));
+}
+void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
+    if (a == 0x1f801daa) { spu_.write_control(v); return; }
+    if (a >= 0x1f801c00u && a < 0x1f801d80u && (a & 1) == 0) {
+        int voice = int((a - 0x1f801c00u) / 0x10), off = int((a - 0x1f801c00u) % 0x10);
+        if (voice < Spu::kVoiceCount) { spu_.write_voice_register(voice, off, v); return; }
+    }
+    size_t o; if (!ram_offset(a, 2, o) || (a & 1)) { error = "invalid 16-bit store at " + hex32(a); return; }
+    ram_[o] = uint8_t(v); ram_[o+1] = uint8_t(v >> 8);
+}
+void Runtime::store8(uint32_t a, uint8_t v, std::string& error) {
+    size_t o; if (!ram_offset(a, 1, o)) { error = "invalid 8-bit store at " + hex32(a); return; }
+    ram_[o] = v;
+}
+
+bool Runtime::execute(uint32_t x, uint32_t address, bool& delayed, uint32_t& target, std::string& error) {
+    const uint32_t op=x>>26, rs=(x>>21)&31, rt=(x>>16)&31, rd=(x>>11)&31, sh=(x>>6)&31, fn=x&63;
+    const uint32_t imm=x&0xffff;
+    auto R=[&](uint32_t r)->uint32_t& { return regs_[r]; };
+    delayed=false; target=0;
+    switch(op) {
+    case 0x00:
+        switch(fn) {
+        case 0x00: R(rd)=R(rt)<<sh; break; case 0x02: R(rd)=R(rt)>>sh; break; case 0x03: R(rd)=uint32_t(int32_t(R(rt))>>sh); break;
+        case 0x04: R(rd)=R(rt)<<(R(rs)&31); break; case 0x06: R(rd)=R(rt)>>(R(rs)&31); break; case 0x07: R(rd)=uint32_t(int32_t(R(rt))>>(R(rs)&31)); break;
+        case 0x08: delayed=true; target=R(rs); break; case 0x09: R(rd)=address+8; delayed=true; target=R(rs); break;
+        case 0x10: R(rd)=hi_; break; case 0x11: hi_=R(rs); break; case 0x12: R(rd)=lo_; break; case 0x13: lo_=R(rs); break;
+        case 0x18: { int64_t v=int64_t(int32_t(R(rs)))*int64_t(int32_t(R(rt))); lo_=uint32_t(v); hi_=uint32_t(uint64_t(v)>>32); break; }
+        case 0x19: { uint64_t v=uint64_t(R(rs))*uint64_t(R(rt)); lo_=uint32_t(v); hi_=uint32_t(v>>32); break; }
+        case 0x1a: if (R(rt)) { lo_=uint32_t(int32_t(R(rs))/int32_t(R(rt))); hi_=uint32_t(int32_t(R(rs))%int32_t(R(rt))); } break;
+        case 0x1b: if (R(rt)) { lo_=R(rs)/R(rt); hi_=R(rs)%R(rt); } break;
+        case 0x20: case 0x21: R(rd)=R(rs)+R(rt); break; case 0x22: case 0x23: R(rd)=R(rs)-R(rt); break;
+        case 0x24: R(rd)=R(rs)&R(rt); break; case 0x25: R(rd)=R(rs)|R(rt); break; case 0x26: R(rd)=R(rs)^R(rt); break; case 0x27: R(rd)=~(R(rs)|R(rt)); break;
+        case 0x2a: R(rd)=int32_t(R(rs))<int32_t(R(rt)); break; case 0x2b: R(rd)=R(rs)<R(rt); break;
+        case 0x0c: error="MIPS syscall at "+hex32(address); return false;
+        default: error="unsupported SPECIAL funct "+hex32(fn)+" at "+hex32(address); return false;
+        } break;
+    case 0x02: delayed=true; target=((address+4) & 0xf0000000u) | ((x&0x03ffffffu)<<2); break;
+    case 0x03: R(31)=address+8; delayed=true; target=((address+4) & 0xf0000000u)|((x&0x03ffffffu)<<2); break;
+    case 0x04: if(R(rs)==R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
+    case 0x05: if(R(rs)!=R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
+    case 0x06: if(int32_t(R(rs))<=0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
+    case 0x07: if(int32_t(R(rs))>0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
+    case 0x08: case 0x09: R(rt)=R(rs)+uint32_t(sx16(x)); break; case 0x0a: R(rt)=int32_t(R(rs))<sx16(x); break;
+    case 0x0c: R(rt)=R(rs)&imm; break; case 0x0d: R(rt)=R(rs)|imm; break; case 0x0e: R(rt)=R(rs)^imm; break; case 0x0f: R(rt)=imm<<16; break;
+    case 0x20: R(rt)=uint32_t(int32_t(int8_t(load8(R(rs)+uint32_t(sx16(x)),error)))); break;
+    case 0x21: R(rt)=uint32_t(int32_t(int16_t(load16(R(rs)+uint32_t(sx16(x)),error)))); break;
+    case 0x23: R(rt)=load32(R(rs)+uint32_t(sx16(x)),error); break; case 0x24: R(rt)=load8(R(rs)+uint32_t(sx16(x)),error); break; case 0x25: R(rt)=load16(R(rs)+uint32_t(sx16(x)),error); break;
+    case 0x28: store8(R(rs)+uint32_t(sx16(x)),uint8_t(R(rt)),error); break; case 0x29: store16(R(rs)+uint32_t(sx16(x)),uint16_t(R(rt)),error); break; case 0x2b: store32(R(rs)+uint32_t(sx16(x)),R(rt),error); break;
+    default: error="unsupported MIPS opcode "+hex32(op)+" at "+hex32(address); return false;
+    }
+    regs_[0]=0; return error.empty();
+}
+
+bool Runtime::run(uint64_t max_steps, std::string& stop_reason) {
+    std::string error;
+    for (; steps_ < max_steps; ++steps_) {
+        uint32_t address=pc_, ins=load32(address,error); if(!error.empty()){stop_reason=error;return false;}
+        pc_=address+4; bool delayed=false; uint32_t target=0;
+        if(!execute(ins,address,delayed,target,error)){stop_reason=error;return false;}
+        if(delayed) {
+            uint32_t delay_pc=pc_, delay_ins=load32(delay_pc,error); if(!error.empty()){stop_reason=error;return false;}
+            bool nested=false; uint32_t ignored=0; if(!execute(delay_ins,delay_pc,nested,ignored,error)){stop_reason=error;return false;}
+            pc_=target;
+        }
+    }
+    stop_reason="step limit reached"; return true;
+}
+
+} // namespace btn::ps1

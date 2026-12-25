@@ -1,0 +1,55 @@
+#pragma once
+
+#include "ps1_gpu.h"
+#include "ps1_spu.h"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace btn::ps1 {
+
+struct ExeInfo {
+    uint32_t pc0 = 0;
+    uint32_t gp0 = 0;
+    uint32_t text_addr = 0;
+    uint32_t text_size = 0;
+};
+
+class Runtime {
+public:
+    static constexpr uint32_t kRamBase = 0x80000000u;
+    static constexpr size_t kRamSize = 2 * 1024 * 1024;
+
+    bool load_exe(const std::string& path, std::string& error);
+    bool run(uint64_t max_steps, std::string& stop_reason);
+    void reset();
+
+    const ExeInfo& exe() const { return exe_; }
+    uint64_t steps() const { return steps_; }
+    uint32_t pc() const { return pc_; }
+    const std::array<uint32_t, 32>& regs() const { return regs_; }
+    Gpu& gpu() { return gpu_; }
+    Spu& spu() { return spu_; }
+
+private:
+    bool execute(uint32_t instruction, uint32_t address, bool& delayed, uint32_t& target, std::string& error);
+    uint32_t load32(uint32_t address, std::string& error) const;
+    uint16_t load16(uint32_t address, std::string& error) const;
+    uint8_t load8(uint32_t address, std::string& error) const;
+    void store32(uint32_t address, uint32_t value, std::string& error);
+    void store16(uint32_t address, uint16_t value, std::string& error);
+    void store8(uint32_t address, uint8_t value, std::string& error);
+    bool ram_offset(uint32_t address, size_t width, size_t& offset) const;
+
+    ExeInfo exe_{};
+    std::vector<uint8_t> ram_;
+    std::array<uint32_t, 32> regs_{};
+    uint32_t hi_ = 0, lo_ = 0, pc_ = 0;
+    uint64_t steps_ = 0;
+    Gpu gpu_;
+    Spu spu_;
+};
+
+} // namespace btn::ps1
