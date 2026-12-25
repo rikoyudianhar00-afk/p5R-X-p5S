@@ -38,8 +38,11 @@ public:
     uint64_t bios_calls() const { return bios_calls_; }
 
 private:
+    struct FileHandle { bool used = false; std::vector<uint8_t> data; size_t position = 0; };
     bool execute(uint32_t instruction, uint32_t address, bool& delayed, uint32_t& target, std::string& error);
     bool handle_bios_vector(uint32_t address, std::string& error);
+    bool bios_file_call(uint32_t fn, std::string& error);
+    std::string guest_string(uint32_t address, size_t max_len, std::string& error) const;
     uint32_t load32(uint32_t address, std::string& error) const;
     uint16_t load16(uint32_t address, std::string& error) const;
     uint8_t load8(uint32_t address, std::string& error) const;
@@ -58,6 +61,7 @@ private:
     Gpu gpu_;
     Spu spu_;
     CdRom cdrom_;
+    std::array<FileHandle, 16> files_{};
 };
 
 } // namespace btn::ps1

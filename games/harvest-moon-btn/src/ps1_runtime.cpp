@@ -21,6 +21,7 @@ void Runtime::reset() {
     hi_ = lo_ = pc_ = 0;
     steps_ = 0;
     bios_calls_ = 0;
+    files_ = {};
     exe_ = {};
     gpu_.reset();
     spu_.reset();
@@ -59,6 +60,12 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
     if (vector != 0x000000a0u && vector != 0x000000b0u && vector != 0x000000c0u) return false;
     const uint32_t fn = regs_[9] & 0xffu;
     ++bios_calls_;
+    if (vector == 0x000000a0u && fn <= 0x04u) {
+        if (!bios_file_call(fn, error)) return false;
+        if (regs_[31] == 0) { error = "BIOS file call with null return address"; return false; }
+        pc_ = regs_[31];
+        return true;
+    }
     // Minimal BIOS compatibility layer. These services return through ra and allow
     // game initialization to continue until CD-ROM/IRQ services are needed.
     switch (vector) {
@@ -75,8 +82,54 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
     return true;
 }
 
+std::string Runtime::guest_string(uint32_t address, size_t max_len, std::string& error) const {
+    std::string out;
+    for (size_t i = 0; i < max_len; ++i) {
+        const uint8_t c = load8(address + uint32_t(i), error);
+        if (!error.empty() || c == 0) break;
+        out.push_back(char(c));
+    }
+    return out;
+}
+
+bool Runtime::bios_file_call(uint32_t fn, std::string& error) {
+    // PS1 A0 convention: a0=path/handle, a1=count or whence, a2=buffer.
+    if (!cdrom_.mounted()) { regs_[2] = 0xffffffffu; return true; }
+    if (fn == 0x00) { // FileOpen
+        const std::string path = guest_string(regs_[4], 255, error);
+        if (!error.empty()) return false;
+        std::vector<uint8_t> data;
+        if (path.empty() || !cdrom_.read_file(path, data, error)) { error.clear(); regs_[2] = 0xffffffffu; return true; }
+        for (size_t i = 0; i < files_.size(); ++i) if (!files_[i].used) {
+            files_[i].used = true; files_[i].data = std::move(data); files_[i].position = 0;
+            regs_[2] = uint32_t(i + 3); return true;
+        }
+        regs_[2] = 0xffffffffu; return true;
+    }
+    const uint32_t fd = regs_[4] >= 3 ? regs_[4] - 3 : 0xffffffffu;
+    if (fd >= files_.size() || !files_[fd].used) { regs_[2] = 0xffffffffu; return true; }
+    FileHandle& file = files_[fd];
+    if (fn == 0x01) { // FileSeek(handle, offset, whence)
+        const int32_t delta = int32_t(regs_[5]);
+        const int whence = int(regs_[6]);
+        size_t base = whence == 1 ? file.position : (whence == 2 ? file.data.size() : 0);
+        file.position = std::clamp<int64_t>(int64_t(base) + delta, 0, int64_t(file.data.size()));
+        regs_[2] = uint32_t(file.position); return true;
+    }
+    if (fn == 0x02) { // FileRead(handle, buffer, count)
+        const size_t count = std::min<size_t>(regs_[6], file.data.size() - std::min(file.position, file.data.size()));
+        for (size_t i = 0; i < count; ++i) store8(regs_[5] + uint32_t(i), file.data[file.position + i], error);
+        if (!error.empty()) return false;
+        file.position += count; regs_[2] = uint32_t(count); return true;
+    }
+    file = {};
+    regs_[2] = 0;
+    return true; // FileClose
+}
+
 uint32_t Runtime::load32(uint32_t a, std::string& error) const {
     if (a == 0x1f801814u) return gpu_.gp1_status();
+    if (a >= 0x1f801800u && a <= 0x1f801803u) return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u);
     size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit load at " + hex32(a); return 0; }
     return uint32_t(ram_[o]) | (uint32_t(ram_[o+1])<<8) | (uint32_t(ram_[o+2])<<16) | (uint32_t(ram_[o+3])<<24);
 }
@@ -85,6 +138,7 @@ uint16_t Runtime::load16(uint32_t a, std::string& error) const {
     return uint16_t(ram_[o] | (uint16_t(ram_[o+1]) << 8));
 }
 uint8_t Runtime::load8(uint32_t a, std::string& error) const {
+    if (a >= 0x1f801800u && a <= 0x1f801803u) return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u);
     size_t o; if (!ram_offset(a, 1, o)) { error = "invalid 8-bit load at " + hex32(a); return 0; }
     return ram_[o];
 }
@@ -104,6 +158,7 @@ void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
     ram_[o] = uint8_t(v); ram_[o+1] = uint8_t(v >> 8);
 }
 void Runtime::store8(uint32_t a, uint8_t v, std::string& error) {
+    if (a >= 0x1f801800u && a <= 0x1f801803u) { cdrom_.mmio_write(a - 0x1f801800u, v); return; }
     size_t o; if (!ram_offset(a, 1, o)) { error = "invalid 8-bit store at " + hex32(a); return; }
     ram_[o] = v;
 }

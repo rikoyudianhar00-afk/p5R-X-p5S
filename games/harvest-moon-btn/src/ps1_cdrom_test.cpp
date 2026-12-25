@@ -37,5 +37,11 @@ int main() {
     CdRom cd; std::string error; assert(cd.mount(path, error)); assert(cd.sector_size() == 2048);
     std::vector<uint8_t> data; assert(cd.read_file("/HELLO.TXT;1", data, error));
     assert(std::string(data.begin(), data.end()) == "hello PS1!\n");
-    std::cout << "PS1 CD-ROM/ISO9660 test: OK sectors=" << cd.sector_count() << " bytes=" << data.size() << "\n";
+    cd.mmio_write(0, 2); // parameter FIFO
+    cd.mmio_write(2, 0x00); cd.mmio_write(2, 0x02); cd.mmio_write(2, 0x21); // LBA 21 in BCD MSF
+    cd.mmio_write(0, 0); cd.mmio_write(1, 0x02); // Setloc
+    cd.mmio_write(1, 0x06); // ReadN
+    assert(cd.data_available());
+    assert(cd.mmio_read(2) == 'h');
+    std::cout << "PS1 CD-ROM/ISO9660 test: OK sectors=" << cd.sector_count() << " bytes=" << data.size() << " mmio=ok\n";
 }

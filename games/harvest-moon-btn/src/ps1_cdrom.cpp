@@ -27,7 +27,7 @@ std::string CdRom::normalize_name(const std::string& name) {
 }
 
 bool CdRom::mount(const std::string& image_path, std::string& error) {
-    image_.clear(); root_ = {}; sector_count_ = 0;
+    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0;
     std::ifstream f(image_path, std::ios::binary);
     if (!f) { error = "cannot open CD image: " + image_path; return false; }
     image_ = std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), {});
@@ -107,6 +107,57 @@ bool CdRom::read_file(const std::string& path, std::vector<uint8_t>& data, std::
         pos += take;
     }
     return true;
+}
+
+void CdRom::mmio_write(uint32_t offset, uint8_t value) {
+    switch (offset & 3u) {
+    case 0: index_ = value & 3u; break;
+    case 1:
+        if (index_ == 0) {
+            response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0;
+            switch (value) {
+            case 0x01: response_fifo_.push_back(mounted() ? 0x02 : 0x00); break; // Getstat
+            case 0x02: // Setloc: BCD minute, second, frame
+                if (params_.size() >= 3) {
+                    auto bcd = [](uint8_t x) { return uint32_t((x >> 4) * 10 + (x & 0xf)); };
+                    const uint32_t m=bcd(params_[0]), s=bcd(params_[1]), f=bcd(params_[2]);
+                    setloc_lba_ = m * 60 * 75 + s * 75 + f;
+                    if (setloc_lba_ >= 150) setloc_lba_ -= 150;
+                }
+                response_fifo_.push_back(0x02); break;
+            case 0x06: { // ReadN: expose one 2048-byte sector through data FIFO.
+                std::string error; read_sector(setloc_lba_, data_fifo_, error);
+                data_pos_ = 0; response_fifo_.push_back(error.empty() ? 0x02 : 0x01); break;
+            }
+            case 0x09: mode_ = 0; response_fifo_.push_back(0x02); break; // Init
+            case 0x0e: response_fifo_.push_back(0x02); break; // Setmode
+            default: response_fifo_.push_back(0x01); break;
+            }
+            params_.clear();
+        }
+        break;
+    case 2:
+        // With index 0 this is the parameter/request FIFO used by Setloc/Setmode.
+        if (index_ == 0 || index_ == 2) params_.push_back(value);
+        break;
+    case 3:
+        response_fifo_.clear();
+        break;
+    default: break;
+    }
+}
+
+uint8_t CdRom::mmio_read(uint32_t offset) {
+    switch (offset & 3u) {
+    case 0: return uint8_t((index_ & 3u) | (response_fifo_.empty() ? 0 : 0x20) | (data_available() ? 0x40 : 0));
+    case 1:
+        if (response_fifo_.empty()) return 0;
+        { const uint8_t v=response_fifo_.front(); response_fifo_.erase(response_fifo_.begin()); return v; }
+    case 2:
+        if (!data_available()) return 0;
+        return data_fifo_[data_pos_++];
+    default: return 0;
+    }
 }
 
 } // namespace btn::ps1

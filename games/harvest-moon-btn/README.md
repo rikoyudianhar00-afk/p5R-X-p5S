@@ -15,6 +15,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Runtime MIPS R3000A awal dapat memuat PS-X EXE, memetakan RAM PS1 2 MiB, menjalankan subset instruksi dengan branch-delay dasar, dan menghubungkan MMIO GP0/GP1 GPU serta register dasar SPU.
 - Coverage diperluas dengan REGIMM, branch-likely, COP0 dasar, LWL/LWR/SWL/SWR, syscall shim, serta BIOS vector dispatcher A0/B0/C0 termasuk alias KSEG0.
 - Backend CD-ROM dapat membaca image sektor 2048/2352, memvalidasi ISO9660 PVD, menelusuri directory, dan mengambil file untuk dipakai runtime.
+- HLE BIOS memiliki file handle untuk FileOpen/FileSeek/FileRead/FileClose berbasis ISO9660 serta MMIO CD-ROM dasar pada `0x1F801800–0x1F801803` dengan Setloc/ReadN/data FIFO.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline

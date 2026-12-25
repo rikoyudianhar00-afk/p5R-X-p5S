@@ -11,6 +11,9 @@ public:
     bool mount(const std::string& image_path, std::string& error);
     bool read_sector(uint32_t lba, std::vector<uint8_t>& user_data, std::string& error) const;
     bool read_file(const std::string& path, std::vector<uint8_t>& data, std::string& error) const;
+    void mmio_write(uint32_t offset, uint8_t value);
+    uint8_t mmio_read(uint32_t offset);
+    bool data_available() const { return data_pos_ < data_fifo_.size(); }
     bool mounted() const { return !image_.empty(); }
     uint32_t sector_count() const { return sector_count_; }
     uint32_t sector_size() const { return sector_size_; }
@@ -26,6 +29,13 @@ private:
     uint32_t sector_size_ = 2048;
     uint32_t sector_count_ = 0;
     Extent root_{};
+    uint8_t index_ = 0;
+    uint8_t mode_ = 0;
+    uint32_t setloc_lba_ = 0;
+    std::vector<uint8_t> params_;
+    std::vector<uint8_t> response_fifo_;
+    std::vector<uint8_t> data_fifo_;
+    size_t data_pos_ = 0;
 };
 
 } // namespace btn::ps1
