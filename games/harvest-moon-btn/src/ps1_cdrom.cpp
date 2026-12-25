@@ -27,7 +27,7 @@ std::string CdRom::normalize_name(const std::string& name) {
 }
 
 bool CdRom::mount(const std::string& image_path, std::string& error) {
-    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0;
+    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0; command_counts_.fill(0); irq_pending_ = false;
     std::ifstream f(image_path, std::ios::binary);
     if (!f) { error = "cannot open CD image: " + image_path; return false; }
     image_ = std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), {});
@@ -115,6 +115,7 @@ void CdRom::mmio_write(uint32_t offset, uint8_t value) {
     case 1:
         if (index_ == 0) {
             response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0;
+            ++command_counts_[value];
             switch (value) {
             case 0x01: response_fifo_.push_back(mounted() ? 0x02 : 0x00); break; // Getstat
             case 0x02: // Setloc: BCD minute, second, frame
@@ -134,6 +135,7 @@ void CdRom::mmio_write(uint32_t offset, uint8_t value) {
             default: response_fifo_.push_back(0x01); break;
             }
             params_.clear();
+            irq_pending_ = true;
         }
         break;
     case 2:

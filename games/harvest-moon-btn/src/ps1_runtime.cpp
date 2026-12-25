@@ -21,6 +21,8 @@ void Runtime::reset() {
     hi_ = lo_ = pc_ = 0;
     steps_ = 0;
     bios_calls_ = 0;
+    bios_function_counts_.fill(0);
+    for (auto& row : bios_vector_function_counts_) row.fill(0);
     i_stat_ = i_mask_ = 0;
     dma_dpcr_ = dma_dicr_ = 0;
     timers_ = {};
@@ -77,6 +79,9 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
     if (vector != 0x000000a0u && vector != 0x000000b0u && vector != 0x000000c0u) return false;
     const uint32_t fn = regs_[9] & 0xffu;
     ++bios_calls_;
+    ++bios_function_counts_[fn];
+    const size_t vector_index = vector == 0x000000a0u ? 0 : (vector == 0x000000b0u ? 1 : 2);
+    ++bios_vector_function_counts_[vector_index][fn];
     if (vector == 0x000000a0u && fn == 0x51u) {
         std::string path = guest_string(regs_[4], 255, error);
         if (!error.empty()) return false;
@@ -172,7 +177,7 @@ uint32_t Runtime::load32(uint32_t a, std::string& error) const {
     return uint32_t(ram_[o]) | (uint32_t(ram_[o+1])<<8) | (uint32_t(ram_[o+2])<<16) | (uint32_t(ram_[o+3])<<24);
 }
 uint16_t Runtime::load16(uint32_t a, std::string& error) const {
-    if (a == 0x1f801070u) { ++stats_.interrupt_mmio; return i_stat_; }
+    if (a == 0x1f801070u) { ++stats_.interrupt_mmio; return uint16_t(i_stat_ | (cdrom_.irq_pending() ? 0x0004u : 0)); }
     if (a == 0x1f801074u) { ++stats_.interrupt_mmio; return i_mask_; }
     size_t o; if (!ram_offset(a, 2, o) || (a & 1)) { error = "invalid 16-bit load at " + hex32(a); return 0; }
     return uint16_t(ram_[o] | (uint16_t(ram_[o+1]) << 8));
@@ -213,7 +218,7 @@ void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
     for (int i=0;i<4;i++) ram_[o+i] = uint8_t(v >> (i*8));
 }
 void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
-    if (a == 0x1f801070u) { ++stats_.interrupt_mmio; i_stat_ &= v; return; }
+    if (a == 0x1f801070u) { ++stats_.interrupt_mmio; i_stat_ &= v; if (v & 0x0004u) cdrom_.ack_irq(); return; }
     if (a == 0x1f801074u) { ++stats_.interrupt_mmio; i_mask_ = v; return; }
     if (a == 0x1f801daa) { spu_.write_control(v); return; }
     if (a >= 0x1f801c00u && a < 0x1f801d80u && (a & 1) == 0) {

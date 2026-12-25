@@ -46,6 +46,8 @@ public:
     Spu& spu() { return spu_; }
     CdRom& cdrom() { return cdrom_; }
     uint64_t bios_calls() const { return bios_calls_; }
+    const std::array<uint64_t, 256>& bios_function_counts() const { return bios_function_counts_; }
+    const std::array<std::array<uint64_t, 256>, 3>& bios_vector_function_counts() const { return bios_vector_function_counts_; }
     const HardwareStats& hardware_stats() const { return stats_; }
 
 private:
@@ -70,6 +72,8 @@ private:
     uint32_t hi_ = 0, lo_ = 0, pc_ = 0;
     uint64_t steps_ = 0;
     uint64_t bios_calls_ = 0;
+    std::array<uint64_t, 256> bios_function_counts_{};
+    std::array<std::array<uint64_t, 256>, 3> bios_vector_function_counts_{};
     uint16_t i_stat_ = 0;
     uint16_t i_mask_ = 0;
     uint32_t dma_dpcr_ = 0;

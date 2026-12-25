@@ -19,6 +19,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Pengujian privat `SLES_027.81` berhasil menjalankan 1.000.000 langkah dengan runtime HLE tanpa trap.
 - Pengujian BIN-mounted berhasil: image Mode2/2352 berisi 114.991 sektor, `SLES_027.81;1` dimuat langsung dari ISO9660, lalu runtime berjalan 1.000.000 langkah tanpa trap.
 - Boot loop BIN-mounted 100.000.000 instruksi juga stabil tanpa trap; hardware trace mencatat GPU 1.688.700, timer 3.377.401, interrupt 12, CD-ROM MMIO 6, dan DMA CD-ROM 0.
+- Trace BIOS/CD-ROM 10.000.000 instruksi mencatat BIOS A0 `0x13/0x39/0x3F/0x72`, B0 `0x19/0x3F/0x5B`, C0 `0x0A`, serta CD command `Getstat (0x01)` satu kali; IRQ CD-ROM sudah dipetakan ke I_STAT bit 2.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
