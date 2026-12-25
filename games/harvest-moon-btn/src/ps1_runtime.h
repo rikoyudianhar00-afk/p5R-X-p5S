@@ -18,6 +18,15 @@ struct ExeInfo {
     uint32_t text_size = 0;
 };
 
+struct HardwareStats {
+    uint64_t gpu_mmio = 0;
+    uint64_t cdrom_mmio = 0;
+    uint64_t cdrom_dma = 0;
+    uint64_t timer_mmio = 0;
+    uint64_t interrupt_mmio = 0;
+    uint64_t memctl_mmio = 0;
+};
+
 class Runtime {
 public:
     static constexpr uint32_t kRamBase = 0x80000000u;
@@ -37,6 +46,7 @@ public:
     Spu& spu() { return spu_; }
     CdRom& cdrom() { return cdrom_; }
     uint64_t bios_calls() const { return bios_calls_; }
+    const HardwareStats& hardware_stats() const { return stats_; }
 
 private:
     struct FileHandle { bool used = false; std::vector<uint8_t> data; size_t position = 0; };
@@ -70,6 +80,7 @@ private:
     Spu spu_;
     CdRom cdrom_;
     std::array<FileHandle, 16> files_{};
+    mutable HardwareStats stats_{};
     uint32_t cd_dma_base_ = 0;
     uint32_t cd_dma_block_ = 0;
     uint32_t cd_dma_control_ = 0;

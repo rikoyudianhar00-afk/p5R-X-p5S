@@ -26,6 +26,7 @@ void Runtime::reset() {
     timers_ = {};
     memctl_ = {};
     files_ = {};
+    stats_ = {};
     cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
     exe_ = {};
     gpu_.reset();
@@ -157,42 +158,43 @@ bool Runtime::bios_file_call(uint32_t fn, std::string& error) {
 }
 
 uint32_t Runtime::load32(uint32_t a, std::string& error) const {
-    if (a == 0x1f801814u) return gpu_.gp1_status();
+    if (a == 0x1f801814u) { ++stats_.gpu_mmio; return gpu_.gp1_status(); }
     if (a == 0x1f8010f0u) return dma_dpcr_;
     if (a == 0x1f8010f4u) return dma_dicr_;
-    if (a >= 0x1f801000u && a <= 0x1f80106cu && (a & 3u) == 0) return memctl_[(a - 0x1f801000u) / 4u];
+    if (a >= 0x1f801000u && a <= 0x1f80106cu && (a & 3u) == 0) { ++stats_.memctl_mmio; return memctl_[(a - 0x1f801000u) / 4u]; }
     if (a >= 0x1f801100u && a <= 0x1f801128u && (a & 3u) == 0) {
         const uint32_t rel = a - 0x1f801100u;
         const size_t timer = rel / 0x10u, reg = (rel % 0x10u) / 4u;
-        if (timer < 3 && reg < 3) return timers_[timer][reg];
+        if (timer < 3 && reg < 3) { ++stats_.timer_mmio; return timers_[timer][reg]; }
     }
-    if (a >= 0x1f801800u && a <= 0x1f801803u) return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u);
+    if (a >= 0x1f801800u && a <= 0x1f801803u) { ++stats_.cdrom_mmio; return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u); }
     size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit load at " + hex32(a); return 0; }
     return uint32_t(ram_[o]) | (uint32_t(ram_[o+1])<<8) | (uint32_t(ram_[o+2])<<16) | (uint32_t(ram_[o+3])<<24);
 }
 uint16_t Runtime::load16(uint32_t a, std::string& error) const {
-    if (a == 0x1f801070u) return i_stat_;
-    if (a == 0x1f801074u) return i_mask_;
+    if (a == 0x1f801070u) { ++stats_.interrupt_mmio; return i_stat_; }
+    if (a == 0x1f801074u) { ++stats_.interrupt_mmio; return i_mask_; }
     size_t o; if (!ram_offset(a, 2, o) || (a & 1)) { error = "invalid 16-bit load at " + hex32(a); return 0; }
     return uint16_t(ram_[o] | (uint16_t(ram_[o+1]) << 8));
 }
 uint8_t Runtime::load8(uint32_t a, std::string& error) const {
-    if (a >= 0x1f801800u && a <= 0x1f801803u) return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u);
+    if (a >= 0x1f801800u && a <= 0x1f801803u) { ++stats_.cdrom_mmio; return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u); }
     size_t o; if (!ram_offset(a, 1, o)) { error = "invalid 8-bit load at " + hex32(a); return 0; }
     return ram_[o];
 }
 void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
     if (a == 0x1f8010f0u) { dma_dpcr_ = v; return; }
     if (a == 0x1f8010f4u) { dma_dicr_ = v; return; }
-    if (a >= 0x1f801000u && a <= 0x1f80106cu && (a & 3u) == 0) { memctl_[(a - 0x1f801000u) / 4u] = v; return; }
+    if (a >= 0x1f801000u && a <= 0x1f80106cu && (a & 3u) == 0) { ++stats_.memctl_mmio; memctl_[(a - 0x1f801000u) / 4u] = v; return; }
     if (a >= 0x1f801100u && a <= 0x1f801128u && (a & 3u) == 0) {
         const uint32_t rel = a - 0x1f801100u;
         const size_t timer = rel / 0x10u, reg = (rel % 0x10u) / 4u;
-        if (timer < 3 && reg < 3) { timers_[timer][reg] = v; return; }
+        if (timer < 3 && reg < 3) { ++stats_.timer_mmio; timers_[timer][reg] = v; return; }
     }
     if (a == 0x1f8010b0u) { cd_dma_base_ = v & 0x00fffffcu; return; }
     if (a == 0x1f8010b4u) { cd_dma_block_ = v; return; }
     if (a == 0x1f8010b8u) {
+        ++stats_.cdrom_dma;
         cd_dma_control_ = v;
         const uint32_t block_size = v & 0xffffu;
         const uint32_t block_count = (v >> 16) & 0xffffu;
@@ -205,14 +207,14 @@ void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
         cd_dma_control_ &= ~0x01000000u; // clear active/start bit in the HLE model
         return;
     }
-    if (a == 0x1f801810u) { gpu_.write_gp0(v); return; }
-    if (a == 0x1f801814u) { gpu_.write_gp1(v); return; }
+    if (a == 0x1f801810u) { ++stats_.gpu_mmio; gpu_.write_gp0(v); return; }
+    if (a == 0x1f801814u) { ++stats_.gpu_mmio; gpu_.write_gp1(v); return; }
     size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit store at " + hex32(a); return; }
     for (int i=0;i<4;i++) ram_[o+i] = uint8_t(v >> (i*8));
 }
 void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
-    if (a == 0x1f801070u) { i_stat_ &= v; return; }
-    if (a == 0x1f801074u) { i_mask_ = v; return; }
+    if (a == 0x1f801070u) { ++stats_.interrupt_mmio; i_stat_ &= v; return; }
+    if (a == 0x1f801074u) { ++stats_.interrupt_mmio; i_mask_ = v; return; }
     if (a == 0x1f801daa) { spu_.write_control(v); return; }
     if (a >= 0x1f801c00u && a < 0x1f801d80u && (a & 1) == 0) {
         int voice = int((a - 0x1f801c00u) / 0x10), off = int((a - 0x1f801c00u) % 0x10);
@@ -222,7 +224,7 @@ void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
     ram_[o] = uint8_t(v); ram_[o+1] = uint8_t(v >> 8);
 }
 void Runtime::store8(uint32_t a, uint8_t v, std::string& error) {
-    if (a >= 0x1f801800u && a <= 0x1f801803u) { cdrom_.mmio_write(a - 0x1f801800u, v); return; }
+    if (a >= 0x1f801800u && a <= 0x1f801803u) { ++stats_.cdrom_mmio; cdrom_.mmio_write(a - 0x1f801800u, v); return; }
     size_t o; if (!ram_offset(a, 1, o)) { error = "invalid 8-bit store at " + hex32(a); return; }
     ram_[o] = v;
 }
