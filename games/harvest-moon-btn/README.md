@@ -16,6 +16,8 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Coverage diperluas dengan REGIMM, branch-likely, COP0 dasar, LWL/LWR/SWL/SWR, syscall shim, serta BIOS vector dispatcher A0/B0/C0 termasuk alias KSEG0.
 - Backend CD-ROM dapat membaca image sektor 2048/2352, memvalidasi ISO9660 PVD, menelusuri directory, dan mengambil file untuk dipakai runtime.
 - HLE BIOS memiliki file handle untuk FileOpen/FileSeek/FileRead/FileClose berbasis ISO9660 serta MMIO CD-ROM dasar pada `0x1F801800–0x1F801803` dengan Setloc/ReadN/data FIFO.
+- Pengujian privat `SLES_027.81` berhasil menjalankan 1.000.000 langkah dengan runtime HLE tanpa trap.
+- Pengujian BIN-mounted berhasil: image Mode2/2352 berisi 114.991 sektor, `SLES_027.81;1` dimuat langsung dari ISO9660, lalu runtime berjalan 1.000.000 langkah tanpa trap.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
