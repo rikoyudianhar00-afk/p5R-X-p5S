@@ -1,0 +1,57 @@
+# Harvest Moon: Back to Nature Native Recompilation
+
+Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature versi PlayStation 1. Target awal adalah Android API 21+ dengan backend ARMv7/ARM64 dan renderer OpenGL ES.
+
+## Status saat ini
+
+- BIN/CUE `MODE2/2352` berhasil diparse.
+- PS-X EXE `SLES_027.81` berhasil ditemukan dan diekstrak.
+- Metadata executable terdeteksi: text base `0x80010000`, entry `0x80011278`, text `339968` bytes.
+- Decoder MIPS R3000A awal membaca `84992` word dan `120` mnemonic/pola opcode.
+- Emitter menghasilkan `private/btn/gen/btn_recompiled.cpp` dan source tersebut berhasil dikompilasi sebagai object C++.
+
+## Menjalankan pipeline
+
+Dump tidak boleh masuk Git. Letakkan BIN/CUE di `private/btn/input/` dan pastikan CUE menunjuk nama BIN yang benar.
+
+```bash
+python3 tools/psx_disc.py \
+  private/btn/input/game.cue \
+  --out private/btn/analysis
+
+python3 tools/mips_recompiler.py \
+  private/btn/analysis/SLES_027.81.text.bin \
+  --base 0x80010000 \
+  --entry 0x80011278 \
+  --out private/btn/gen/btn_recompiled.cpp \
+  --report private/btn/analysis/recompiler_report.json
+```
+
+Untuk smoke test emitter di Linux:
+
+```bash
+g++ -std=c++20 -O0 -c private/btn/gen/btn_recompiled.cpp -o /tmp/btn_recompiled.o
+```
+
+## Batas MVP
+
+Emitter saat ini adalah fondasi decoder/codegen, bukan game yang sudah playable. Beberapa hal yang masih wajib dibuat:
+
+- MIPS branch delay slot yang akurat.
+- COP0 dan GTE/geometry operations.
+- BIOS/syscall/interrupt abstraction.
+- CD-ROM, DMA, GPU, SPU, controller, memory card.
+- CFG/function discovery agar data table tidak dianggap sebagai instruksi.
+- Runtime memory map dan loader Android.
+- OpenGL ES renderer dan audio backend.
+- Save state, cheat engine, mod patch layer, dan launcher.
+
+Instruksi yang belum didukung sengaja menghasilkan trap eksplisit agar tidak terjadi silent corruption.
+
+## Android 5+
+
+API minimum dirancang untuk 21. Vulkan tidak dijadikan persyaratan; backend pertama akan memakai OpenGL ES 2.0 dengan opsi ES 3.x. Untuk kompatibilitas perangkat lama, build perlu menyediakan `armeabi-v7a`; `arm64-v8a` menjadi ABI tambahan.
+
+## Data dan legalitas
+
+BIN/CUE, BIOS, generated code, shader/cache, dan asset hasil ekstraksi tetap lokal di `private/`. Repository hanya berisi tools dan source runtime generik. Jangan commit dump game, BIOS, keys, atau mod berhak cipta.
