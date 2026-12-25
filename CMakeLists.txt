@@ -279,8 +279,8 @@ else()
     endif()
 endif()
 
-# P5R's import on the phone (games/p5r/import, ImportActivity): the game file checked and its shaders extracted;
-# the translation itself is libspirvharness.so (games/p5r/tools/build_harness_android.sh).
+# P5R's optional import-on-phone pipeline. Other games must provide their own importer and
+# shader preparation target instead of accidentally linking P5R-specific code.
 if(ANDROID AND NX_GAME STREQUAL "p5r")
     add_library(p5rimport SHARED games/p5r/import/p5r_import_jni.cpp games/p5r/import/p5r_shaders.cpp
         games/p5r/import/p5r_achievements_extract.cpp

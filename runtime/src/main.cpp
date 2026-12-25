@@ -233,12 +233,12 @@ void boot() {
         }
         bool allow_any = std::getenv("NX_ALLOW_ANY_BUILD") || std::getenv("NX_IGNORE_VERSION");
         if (known) {
-            log("p5r: main build %s recognized and supported", have.c_str());
+            log("%s: main build %s recognized and supported", game::kInfo.id, have.c_str());
         } else if (allow_any) {
-            log("p5r: main build %s allowed by NX_ALLOW_ANY_BUILD switch", have.c_str());
+            log("%s: main build %s allowed by NX_ALLOW_ANY_BUILD switch", game::kInfo.id, have.c_str());
         } else {
-            fatal("exefs/main is build %s, not %s: this port is made for Persona 5 Royal 1.0.0 (US, EU, JP, or Asia). Set NX_ALLOW_ANY_BUILD=1 to override.",
-                  have.c_str(), want);
+            fatal("exefs/main is build %s, not %s: this build targets %s. Set NX_ALLOW_ANY_BUILD=1 to override.", have.c_str(),
+                  want, game::kInfo.title);
         }
     }
 

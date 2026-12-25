@@ -6,6 +6,11 @@ This repository (`Chakeyy/p5r-android`) is an optimization and usability fork of
 
 `Target: Persona 5 Royal 1.0.0` | `Arch: arm64-v8a` | `OS: Android 10+ (API 29+)` | `API: Vulkan 1.1+` | `License: GPL-3.0`
 
+> [!NOTE]
+> A separate `p5s` target is included as a multi-game architecture scaffold for Persona 5 Strikers. It currently contains no
+> P5S generated code, shaders, importer, or version-specific hooks; see [docs/P5S.md](docs/P5S.md). The working Android
+> build remains the P5R target until a legal P5S dump has been analysed.
+
 > [!IMPORTANT]
 > **No game files, assets, shaders, firmware, or console keys are included in this repository or its APKs.**
 > The APK contains only the runtime engine and reads from your own legally dumped **Persona 5 Royal `1.0.0`** base game (`.nsp` or `.xci`) and your own `prod.keys`. Dumping guides, games, and keys are not provided here - please do not ask for them.
