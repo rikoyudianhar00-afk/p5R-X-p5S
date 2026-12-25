@@ -14,6 +14,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Unit test GPU/SPU berhasil dijalankan di host Linux.
 - Runtime MIPS R3000A awal dapat memuat PS-X EXE, memetakan RAM PS1 2 MiB, menjalankan subset instruksi dengan branch-delay dasar, dan menghubungkan MMIO GP0/GP1 GPU serta register dasar SPU.
 - Coverage diperluas dengan REGIMM, branch-likely, COP0 dasar, LWL/LWR/SWL/SWR, syscall shim, serta BIOS vector dispatcher A0/B0/C0 termasuk alias KSEG0.
+- Backend CD-ROM dapat membaca image sektor 2048/2352, memvalidasi ISO9660 PVD, menelusuri directory, dan mengambil file untuk dipakai runtime.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
@@ -44,11 +45,19 @@ Untuk test runtime MIPS dan integrasi GPU/SPU tanpa dump game:
 ```bash
 g++ -std=c++20 -O2 -Wall -Wextra \
   games/harvest-moon-btn/src/ps1_gpu.cpp \
+  games/harvest-moon-btn/src/ps1_cdrom.cpp \
   games/harvest-moon-btn/src/ps1_spu.cpp \
   games/harvest-moon-btn/src/ps1_runtime.cpp \
   games/harvest-moon-btn/src/ps1_runtime_test.cpp \
   -o /tmp/ps1_runtime_test
 /tmp/ps1_runtime_test
+
+# Test CD-ROM/ISO9660 tanpa dump game
+g++ -std=c++20 -O2 -Wall -Wextra \
+  games/harvest-moon-btn/src/ps1_cdrom.cpp \
+  games/harvest-moon-btn/src/ps1_cdrom_test.cpp \
+  -o /tmp/ps1_cdrom_test
+/tmp/ps1_cdrom_test
 ```
 
 ## Batas MVP

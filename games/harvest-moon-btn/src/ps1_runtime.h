@@ -2,6 +2,7 @@
 
 #include "ps1_gpu.h"
 #include "ps1_spu.h"
+#include "ps1_cdrom.h"
 
 #include <array>
 #include <cstdint>
@@ -23,6 +24,7 @@ public:
     static constexpr size_t kRamSize = 2 * 1024 * 1024;
 
     bool load_exe(const std::string& path, std::string& error);
+    bool mount_cd_image(const std::string& path, std::string& error) { return cdrom_.mount(path, error); }
     bool run(uint64_t max_steps, std::string& stop_reason);
     void reset();
 
@@ -32,6 +34,7 @@ public:
     const std::array<uint32_t, 32>& regs() const { return regs_; }
     Gpu& gpu() { return gpu_; }
     Spu& spu() { return spu_; }
+    CdRom& cdrom() { return cdrom_; }
     uint64_t bios_calls() const { return bios_calls_; }
 
 private:
@@ -54,6 +57,7 @@ private:
     uint64_t bios_calls_ = 0;
     Gpu gpu_;
     Spu spu_;
+    CdRom cdrom_;
 };
 
 } // namespace btn::ps1
