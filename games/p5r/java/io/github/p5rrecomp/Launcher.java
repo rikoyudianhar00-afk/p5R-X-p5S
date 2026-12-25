@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Persona 5 Royal Android Launcher — Reworked Landscape Command Deck (Direction A: P5 Pause / Calling Card).
+ * Persona 5 Royal / Persona 5 Strikers Android Launcher — Reworked Landscape Command Deck (Direction A: P5 Pause / Calling Card).
  * Preserves 100% compatibility with config.txt, SaveFiles, ImportActivity, ControlsEditor, Lang, and NativeActivity.
  */
 public class Launcher extends Activity {
@@ -1106,12 +1106,25 @@ public class Launcher extends Activity {
         rail.setClipToPadding(false);
         rail.setPadding(dp(12), dp(12), dp(12), dp(12));
 
-        // Ransom-cut P5R Masthead
+        // Ransom-cut multi-game masthead
         P5Views.CutTitleView masthead = new P5Views.CutTitleView(this);
         LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(58));
         mhLp.bottomMargin = dp(8);
         rail.addView(masthead, mhLp);
+
+        // Multi-game status: P5R is the active runtime; P5S is present as the next target.
+        TextView multiGameBadge = new TextView(this);
+        multiGameBadge.setTypeface(P5Theme.monoBold());
+        multiGameBadge.setTextSize(9.5f);
+        multiGameBadge.setTextColor(P5Theme.ACID_YELLOW);
+        multiGameBadge.setText(t("MULTI-GAME  //  P5R ACTIVO  •  P5S EN DESARROLLO",
+                "MULTI-GAME  //  P5R ACTIVE  •  P5S IN DEVELOPMENT"));
+        multiGameBadge.setSingleLine(true);
+        multiGameBadge.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        multiGameBadge.setPadding(dp(6), 0, dp(6), dp(7));
+        rail.addView(multiGameBadge, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // 5 Slanted Pause-Menu Tabs
         final String[] tabNames = {

@@ -1,6 +1,6 @@
-# Persona 5 Royal for Android - Optimized Fork
+# Persona 5 Royal X Persona 5 Strikers for Android
 
-A native ARM64 Android port (NCE + NVN-to-Vulkan) that runs **your own copy** of Persona 5 Royal (Nintendo Switch, version `1.0.0`) directly on `arm64-v8a` phones and tablets.
+A native ARM64 Android recompilation project (NCE + NVN-to-Vulkan) for **your own legally dumped copies** of Persona 5 Royal and the planned Persona 5 Strikers target, directly on `arm64-v8a` phones and tablets.
 
 This repository (`Chakeyy/p5r-android`) is an optimization and usability fork of [Brandon04Gonzalez/p5r-android](https://github.com/Brandon04Gonzalez/p5r-android) (`v0.5.13`), tuned for **ARM Mali**, **Adreno / Turnip**, **Xclipse**, and **PowerVR** GPUs and benchmarked on Helio G99 / Mali-G57 MC2 hardware.
 
