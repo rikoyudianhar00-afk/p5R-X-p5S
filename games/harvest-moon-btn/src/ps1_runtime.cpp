@@ -22,6 +22,7 @@ void Runtime::reset() {
     steps_ = 0;
     bios_calls_ = 0;
     files_ = {};
+    cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
     exe_ = {};
     gpu_.reset();
     spu_.reset();
@@ -32,6 +33,17 @@ bool Runtime::load_exe(const std::string& path, std::string& error) {
     std::ifstream f(path, std::ios::binary);
     if (!f) { error = "cannot open PS-X EXE: " + path; return false; }
     std::vector<uint8_t> file((std::istreambuf_iterator<char>(f)), {});
+    return load_exe_bytes(file, error);
+}
+
+bool Runtime::load_exe_from_cd(const std::string& path, std::string& error) {
+    std::vector<uint8_t> file;
+    if (!cdrom_.read_file(path, file, error)) return false;
+    reset();
+    return load_exe_bytes(file, error);
+}
+
+bool Runtime::load_exe_bytes(const std::vector<uint8_t>& file, std::string& error) {
     if (file.size() < 0x800 || std::memcmp(file.data(), "PS-X EXE", 8) != 0) {
         error = "invalid PS-X EXE header"; return false;
     }
@@ -60,6 +72,19 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
     if (vector != 0x000000a0u && vector != 0x000000b0u && vector != 0x000000c0u) return false;
     const uint32_t fn = regs_[9] & 0xffu;
     ++bios_calls_;
+    if (vector == 0x000000a0u && fn == 0x51u) {
+        std::string path = guest_string(regs_[4], 255, error);
+        if (!error.empty()) return false;
+        std::replace(path.begin(), path.end(), '\\', '/');
+        std::string load_error;
+        if (load_exe_from_cd(path, load_error)) {
+            regs_[2] = 0;
+            return true; // LoadExec transfers control to the new entry point.
+        }
+        regs_[2] = 0xffffffffu;
+        pc_ = regs_[31];
+        return true;
+    }
     if (vector == 0x000000a0u && fn <= 0x04u) {
         if (!bios_file_call(fn, error)) return false;
         if (regs_[31] == 0) { error = "BIOS file call with null return address"; return false; }
@@ -143,6 +168,21 @@ uint8_t Runtime::load8(uint32_t a, std::string& error) const {
     return ram_[o];
 }
 void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
+    if (a == 0x1f8010b0u) { cd_dma_base_ = v & 0x00fffffcu; return; }
+    if (a == 0x1f8010b4u) { cd_dma_block_ = v; return; }
+    if (a == 0x1f8010b8u) {
+        cd_dma_control_ = v;
+        const uint32_t block_size = v & 0xffffu;
+        const uint32_t block_count = (v >> 16) & 0xffffu;
+        const size_t bytes = size_t(block_size ? block_size : 0x10000u) * (block_count ? block_count : 1u) * 4u;
+        const uint32_t dma_address = cd_dma_base_ < kRamSize ? kRamBase + cd_dma_base_ : cd_dma_base_;
+        size_t offset = 0;
+        if (!ram_offset(dma_address, bytes, offset)) { error = "CD DMA target outside RAM"; return; }
+        const size_t transferred = cdrom_.dma_read(ram_.data() + offset, bytes);
+        if (transferred == 0) { error = "CD DMA requested with empty data FIFO"; return; }
+        cd_dma_control_ &= ~0x01000000u; // clear active/start bit in the HLE model
+        return;
+    }
     if (a == 0x1f801810u) { gpu_.write_gp0(v); return; }
     if (a == 0x1f801814u) { gpu_.write_gp1(v); return; }
     size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit store at " + hex32(a); return; }

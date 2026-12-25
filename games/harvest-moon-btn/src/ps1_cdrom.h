@@ -13,6 +13,7 @@ public:
     bool read_file(const std::string& path, std::vector<uint8_t>& data, std::string& error) const;
     void mmio_write(uint32_t offset, uint8_t value);
     uint8_t mmio_read(uint32_t offset);
+    size_t dma_read(uint8_t* destination, size_t bytes);
     bool data_available() const { return data_pos_ < data_fifo_.size(); }
     bool mounted() const { return !image_.empty(); }
     uint32_t sector_count() const { return sector_count_; }

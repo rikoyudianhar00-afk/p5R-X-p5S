@@ -43,5 +43,9 @@ int main() {
     cd.mmio_write(1, 0x06); // ReadN
     assert(cd.data_available());
     assert(cd.mmio_read(2) == 'h');
-    std::cout << "PS1 CD-ROM/ISO9660 test: OK sectors=" << cd.sector_count() << " bytes=" << data.size() << " mmio=ok\n";
+    cd.mmio_write(1, 0x06); // refill FIFO for DMA path
+    uint8_t dma[11] = {};
+    assert(cd.dma_read(dma, sizeof(dma)) == sizeof(dma));
+    assert(std::string(reinterpret_cast<char*>(dma), sizeof(dma)) == "hello PS1!\n");
+    std::cout << "PS1 CD-ROM/ISO9660 test: OK sectors=" << cd.sector_count() << " bytes=" << data.size() << " mmio=ok dma=ok\n";
 }

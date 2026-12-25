@@ -68,7 +68,7 @@ Emitter saat ini adalah fondasi decoder/codegen, bukan game yang sudah playable.
 - MIPS exception/COP0 dan branch-delay yang sepenuhnya akurat.
 - COP0 dan GTE/geometry operations.
 - BIOS CD-ROM/file/interrupt yang lengkap; saat ini tersedia dispatcher A0/B0/C0 dan syscall shim untuk bring-up.
-- CD-ROM, DMA scheduling, GPU rasterizer lengkap, SPU ADPCM/reverb, controller, memory card.
+- DMA scheduling penuh/interrupt, GPU rasterizer lengkap, SPU ADPCM/reverb, controller, memory card.
 - CFG/function discovery agar data table tidak dianggap sebagai instruksi.
 - Runtime memory map dan loader Android.
 - OpenGL ES renderer dan audio backend.

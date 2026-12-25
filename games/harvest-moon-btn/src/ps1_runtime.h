@@ -24,6 +24,7 @@ public:
     static constexpr size_t kRamSize = 2 * 1024 * 1024;
 
     bool load_exe(const std::string& path, std::string& error);
+    bool load_exe_from_cd(const std::string& path, std::string& error);
     bool mount_cd_image(const std::string& path, std::string& error) { return cdrom_.mount(path, error); }
     bool run(uint64_t max_steps, std::string& stop_reason);
     void reset();
@@ -42,6 +43,7 @@ private:
     bool execute(uint32_t instruction, uint32_t address, bool& delayed, uint32_t& target, std::string& error);
     bool handle_bios_vector(uint32_t address, std::string& error);
     bool bios_file_call(uint32_t fn, std::string& error);
+    bool load_exe_bytes(const std::vector<uint8_t>& file, std::string& error);
     std::string guest_string(uint32_t address, size_t max_len, std::string& error) const;
     uint32_t load32(uint32_t address, std::string& error) const;
     uint16_t load16(uint32_t address, std::string& error) const;
@@ -62,6 +64,9 @@ private:
     Spu spu_;
     CdRom cdrom_;
     std::array<FileHandle, 16> files_{};
+    uint32_t cd_dma_base_ = 0;
+    uint32_t cd_dma_block_ = 0;
+    uint32_t cd_dma_control_ = 0;
 };
 
 } // namespace btn::ps1

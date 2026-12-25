@@ -160,4 +160,12 @@ uint8_t CdRom::mmio_read(uint32_t offset) {
     }
 }
 
+size_t CdRom::dma_read(uint8_t* destination, size_t bytes) {
+    const size_t available = data_fifo_.size() - std::min(data_pos_, data_fifo_.size());
+    const size_t count = std::min(bytes, available);
+    std::copy_n(data_fifo_.begin() + data_pos_, count, destination);
+    data_pos_ += count;
+    return count;
+}
+
 } // namespace btn::ps1
