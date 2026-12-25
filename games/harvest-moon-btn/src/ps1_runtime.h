@@ -60,6 +60,12 @@ private:
     uint32_t hi_ = 0, lo_ = 0, pc_ = 0;
     uint64_t steps_ = 0;
     uint64_t bios_calls_ = 0;
+    uint16_t i_stat_ = 0;
+    uint16_t i_mask_ = 0;
+    uint32_t dma_dpcr_ = 0;
+    uint32_t dma_dicr_ = 0;
+    std::array<std::array<uint32_t, 3>, 3> timers_{};
+    std::array<uint32_t, 28> memctl_{};
     Gpu gpu_;
     Spu spu_;
     CdRom cdrom_;

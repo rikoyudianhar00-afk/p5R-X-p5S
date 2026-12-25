@@ -66,6 +66,7 @@ g++ -std=c++20 -O2 -Wall -Wextra \
 Emitter saat ini adalah fondasi decoder/codegen, bukan game yang sudah playable. Beberapa hal yang masih wajib dibuat:
 
 - MIPS exception/COP0 dan branch-delay yang sepenuhnya akurat.
+- Pengujian full boot dengan CD-ROM mounted, DMA timing, interrupt, dan asset streaming masih perlu dilanjutkan.
 - COP0 dan GTE/geometry operations.
 - BIOS CD-ROM/file/interrupt yang lengkap; saat ini tersedia dispatcher A0/B0/C0 dan syscall shim untuk bring-up.
 - DMA scheduling penuh/interrupt, GPU rasterizer lengkap, SPU ADPCM/reverb, controller, memory card.

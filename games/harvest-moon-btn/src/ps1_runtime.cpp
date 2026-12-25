@@ -21,6 +21,10 @@ void Runtime::reset() {
     hi_ = lo_ = pc_ = 0;
     steps_ = 0;
     bios_calls_ = 0;
+    i_stat_ = i_mask_ = 0;
+    dma_dpcr_ = dma_dicr_ = 0;
+    timers_ = {};
+    memctl_ = {};
     files_ = {};
     cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
     exe_ = {};
@@ -154,11 +158,21 @@ bool Runtime::bios_file_call(uint32_t fn, std::string& error) {
 
 uint32_t Runtime::load32(uint32_t a, std::string& error) const {
     if (a == 0x1f801814u) return gpu_.gp1_status();
+    if (a == 0x1f8010f0u) return dma_dpcr_;
+    if (a == 0x1f8010f4u) return dma_dicr_;
+    if (a >= 0x1f801000u && a <= 0x1f80106cu && (a & 3u) == 0) return memctl_[(a - 0x1f801000u) / 4u];
+    if (a >= 0x1f801100u && a <= 0x1f801128u && (a & 3u) == 0) {
+        const uint32_t rel = a - 0x1f801100u;
+        const size_t timer = rel / 0x10u, reg = (rel % 0x10u) / 4u;
+        if (timer < 3 && reg < 3) return timers_[timer][reg];
+    }
     if (a >= 0x1f801800u && a <= 0x1f801803u) return const_cast<CdRom&>(cdrom_).mmio_read(a - 0x1f801800u);
     size_t o; if (!ram_offset(a, 4, o) || (a & 3)) { error = "invalid 32-bit load at " + hex32(a); return 0; }
     return uint32_t(ram_[o]) | (uint32_t(ram_[o+1])<<8) | (uint32_t(ram_[o+2])<<16) | (uint32_t(ram_[o+3])<<24);
 }
 uint16_t Runtime::load16(uint32_t a, std::string& error) const {
+    if (a == 0x1f801070u) return i_stat_;
+    if (a == 0x1f801074u) return i_mask_;
     size_t o; if (!ram_offset(a, 2, o) || (a & 1)) { error = "invalid 16-bit load at " + hex32(a); return 0; }
     return uint16_t(ram_[o] | (uint16_t(ram_[o+1]) << 8));
 }
@@ -168,6 +182,14 @@ uint8_t Runtime::load8(uint32_t a, std::string& error) const {
     return ram_[o];
 }
 void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
+    if (a == 0x1f8010f0u) { dma_dpcr_ = v; return; }
+    if (a == 0x1f8010f4u) { dma_dicr_ = v; return; }
+    if (a >= 0x1f801000u && a <= 0x1f80106cu && (a & 3u) == 0) { memctl_[(a - 0x1f801000u) / 4u] = v; return; }
+    if (a >= 0x1f801100u && a <= 0x1f801128u && (a & 3u) == 0) {
+        const uint32_t rel = a - 0x1f801100u;
+        const size_t timer = rel / 0x10u, reg = (rel % 0x10u) / 4u;
+        if (timer < 3 && reg < 3) { timers_[timer][reg] = v; return; }
+    }
     if (a == 0x1f8010b0u) { cd_dma_base_ = v & 0x00fffffcu; return; }
     if (a == 0x1f8010b4u) { cd_dma_block_ = v; return; }
     if (a == 0x1f8010b8u) {
@@ -189,6 +211,8 @@ void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
     for (int i=0;i<4;i++) ram_[o+i] = uint8_t(v >> (i*8));
 }
 void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
+    if (a == 0x1f801070u) { i_stat_ &= v; return; }
+    if (a == 0x1f801074u) { i_mask_ = v; return; }
     if (a == 0x1f801daa) { spu_.write_control(v); return; }
     if (a >= 0x1f801c00u && a < 0x1f801d80u && (a & 1) == 0) {
         int voice = int((a - 0x1f801c00u) / 0x10), off = int((a - 0x1f801c00u) % 0x10);
@@ -244,7 +268,7 @@ bool Runtime::execute(uint32_t x, uint32_t address, bool& delayed, uint32_t& tar
     case 0x15: if(R(rs)!=R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // bnel
     case 0x16: if(int32_t(R(rs))<=0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // blezl
     case 0x17: if(int32_t(R(rs))>0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // bgtzl
-    case 0x08: case 0x09: R(rt)=R(rs)+uint32_t(sx16(x)); break; case 0x0a: R(rt)=int32_t(R(rs))<sx16(x); break;
+    case 0x08: case 0x09: R(rt)=R(rs)+uint32_t(sx16(x)); break; case 0x0a: R(rt)=int32_t(R(rs))<sx16(x); break; case 0x0b: R(rt)=R(rs)<uint32_t(sx16(x)); break;
     case 0x0c: R(rt)=R(rs)&imm; break; case 0x0d: R(rt)=R(rs)|imm; break; case 0x0e: R(rt)=R(rs)^imm; break; case 0x0f: R(rt)=imm<<16; break;
     case 0x10:
         if (rs == 0x00) R(rt) = cop0_[rd];
