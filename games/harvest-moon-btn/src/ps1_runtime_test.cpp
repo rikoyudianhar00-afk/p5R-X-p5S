@@ -39,5 +39,17 @@ int main() {
     assert(runtime.run(7, error));
     assert(runtime.gpu().command_count() == 1);
     assert(runtime.regs()[8] == 0x1f801810u);
-    std::cout << "PS1 MIPS runtime test: OK steps=" << runtime.steps() << " gpu_commands=" << runtime.gpu().command_count() << "\n";
+
+    std::vector<uint8_t> bios_exe(0x800 + 3 * 4, 0);
+    std::memcpy(bios_exe.data(), "PS-X EXE", 8);
+    put32(bios_exe, 0x10, text_addr); put32(bios_exe, 0x18, text_addr); put32(bios_exe, 0x1c, 3 * 4);
+    put32(bios_exe, 0x800, (0x03u << 26) | 0x28u); // jal 0x800000a0 (BIOS A0 vector)
+    put32(bios_exe, 0x804, 0); put32(bios_exe, 0x808, 0);
+    const char* bios_path = "/tmp/btn_runtime_bios_test.exe";
+    std::ofstream(bios_path, std::ios::binary).write(reinterpret_cast<const char*>(bios_exe.data()), std::streamsize(bios_exe.size()));
+    Runtime bios_runtime;
+    assert(bios_runtime.load_exe(bios_path, error));
+    assert(bios_runtime.run(3, error));
+    assert(bios_runtime.bios_calls() == 1);
+    std::cout << "PS1 MIPS runtime test: OK steps=" << runtime.steps() << " gpu_commands=" << runtime.gpu().command_count() << " bios_calls=" << bios_runtime.bios_calls() << "\n";
 }

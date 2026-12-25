@@ -32,9 +32,11 @@ public:
     const std::array<uint32_t, 32>& regs() const { return regs_; }
     Gpu& gpu() { return gpu_; }
     Spu& spu() { return spu_; }
+    uint64_t bios_calls() const { return bios_calls_; }
 
 private:
     bool execute(uint32_t instruction, uint32_t address, bool& delayed, uint32_t& target, std::string& error);
+    bool handle_bios_vector(uint32_t address, std::string& error);
     uint32_t load32(uint32_t address, std::string& error) const;
     uint16_t load16(uint32_t address, std::string& error) const;
     uint8_t load8(uint32_t address, std::string& error) const;
@@ -46,8 +48,10 @@ private:
     ExeInfo exe_{};
     std::vector<uint8_t> ram_;
     std::array<uint32_t, 32> regs_{};
+    std::array<uint32_t, 32> cop0_{};
     uint32_t hi_ = 0, lo_ = 0, pc_ = 0;
     uint64_t steps_ = 0;
+    uint64_t bios_calls_ = 0;
     Gpu gpu_;
     Spu spu_;
 };

@@ -13,6 +13,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - SPU prototype menyediakan 24 voice register, sample RAM, key-on/key-off, dan mixer PCM dasar.
 - Unit test GPU/SPU berhasil dijalankan di host Linux.
 - Runtime MIPS R3000A awal dapat memuat PS-X EXE, memetakan RAM PS1 2 MiB, menjalankan subset instruksi dengan branch-delay dasar, dan menghubungkan MMIO GP0/GP1 GPU serta register dasar SPU.
+- Coverage diperluas dengan REGIMM, branch-likely, COP0 dasar, LWL/LWR/SWL/SWR, syscall shim, serta BIOS vector dispatcher A0/B0/C0 termasuk alias KSEG0.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
@@ -56,7 +57,7 @@ Emitter saat ini adalah fondasi decoder/codegen, bukan game yang sudah playable.
 
 - MIPS exception/COP0 dan branch-delay yang sepenuhnya akurat.
 - COP0 dan GTE/geometry operations.
-- BIOS/syscall/interrupt abstraction.
+- BIOS CD-ROM/file/interrupt yang lengkap; saat ini tersedia dispatcher A0/B0/C0 dan syscall shim untuk bring-up.
 - CD-ROM, DMA scheduling, GPU rasterizer lengkap, SPU ADPCM/reverb, controller, memory card.
 - CFG/function discovery agar data table tidak dianggap sebagai instruksi.
 - Runtime memory map dan loader Android.

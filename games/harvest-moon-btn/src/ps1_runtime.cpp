@@ -17,8 +17,10 @@ std::string hex32(uint32_t x) { std::ostringstream s; s << "0x" << std::hex << x
 void Runtime::reset() {
     ram_.assign(kRamSize, 0);
     regs_.fill(0);
+    cop0_.fill(0);
     hi_ = lo_ = pc_ = 0;
     steps_ = 0;
+    bios_calls_ = 0;
     exe_ = {};
     gpu_.reset();
     spu_.reset();
@@ -50,6 +52,27 @@ bool Runtime::load_exe(const std::string& path, std::string& error) {
 bool Runtime::ram_offset(uint32_t address, size_t width, size_t& offset) const {
     if (address < kRamBase || uint64_t(address - kRamBase) + width > ram_.size()) return false;
     offset = address - kRamBase; return true;
+}
+
+bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
+    const uint32_t vector = address & 0x1fffffffu;
+    if (vector != 0x000000a0u && vector != 0x000000b0u && vector != 0x000000c0u) return false;
+    const uint32_t fn = regs_[9] & 0xffu;
+    ++bios_calls_;
+    // Minimal BIOS compatibility layer. These services return through ra and allow
+    // game initialization to continue until CD-ROM/IRQ services are needed.
+    switch (vector) {
+    case 0x000000a0u: // file, stdio, cache and utility calls
+    case 0x000000b0u: // controller and device calls
+    case 0x000000c0u: // exception utility calls
+        (void)fn;
+        regs_[2] = 0;
+        break;
+    default: break;
+    }
+    if (regs_[31] == 0) { error = "BIOS vector called with null return address"; return false; }
+    pc_ = regs_[31];
+    return true;
 }
 
 uint32_t Runtime::load32(uint32_t a, std::string& error) const {
@@ -104,21 +127,43 @@ bool Runtime::execute(uint32_t x, uint32_t address, bool& delayed, uint32_t& tar
         case 0x20: case 0x21: R(rd)=R(rs)+R(rt); break; case 0x22: case 0x23: R(rd)=R(rs)-R(rt); break;
         case 0x24: R(rd)=R(rs)&R(rt); break; case 0x25: R(rd)=R(rs)|R(rt); break; case 0x26: R(rd)=R(rs)^R(rt); break; case 0x27: R(rd)=~(R(rs)|R(rt)); break;
         case 0x2a: R(rd)=int32_t(R(rs))<int32_t(R(rt)); break; case 0x2b: R(rd)=R(rs)<R(rt); break;
-        case 0x0c: error="MIPS syscall at "+hex32(address); return false;
+        case 0x0c: regs_[2] = 0; break; // syscall shim; normal PS1 services use BIOS vectors.
         default: error="unsupported SPECIAL funct "+hex32(fn)+" at "+hex32(address); return false;
         } break;
+    case 0x01: {
+        const bool link = (rt == 0x10 || rt == 0x11 || rt == 0x12 || rt == 0x13);
+        const bool ge = (rt & 1u) != 0;
+        if (link) R(31) = address + 8;
+        if (ge ? int32_t(R(rs)) >= 0 : int32_t(R(rs)) < 0) {
+            delayed = true; target = address + 4 + (uint32_t(sx16(x)) << 2);
+        }
+        break;
+    }
     case 0x02: delayed=true; target=((address+4) & 0xf0000000u) | ((x&0x03ffffffu)<<2); break;
     case 0x03: R(31)=address+8; delayed=true; target=((address+4) & 0xf0000000u)|((x&0x03ffffffu)<<2); break;
     case 0x04: if(R(rs)==R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
     case 0x05: if(R(rs)!=R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
     case 0x06: if(int32_t(R(rs))<=0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
     case 0x07: if(int32_t(R(rs))>0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break;
+    case 0x14: if(R(rs)==R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // beql
+    case 0x15: if(R(rs)!=R(rt)){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // bnel
+    case 0x16: if(int32_t(R(rs))<=0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // blezl
+    case 0x17: if(int32_t(R(rs))>0){delayed=true;target=address+4+(uint32_t(sx16(x))<<2);} break; // bgtzl
     case 0x08: case 0x09: R(rt)=R(rs)+uint32_t(sx16(x)); break; case 0x0a: R(rt)=int32_t(R(rs))<sx16(x); break;
     case 0x0c: R(rt)=R(rs)&imm; break; case 0x0d: R(rt)=R(rs)|imm; break; case 0x0e: R(rt)=R(rs)^imm; break; case 0x0f: R(rt)=imm<<16; break;
+    case 0x10:
+        if (rs == 0x00) R(rt) = cop0_[rd];
+        else if (rs == 0x04) cop0_[rd] = R(rt);
+        else if (rs == 0x10 && fn == 0x10) { /* RFE: minimal interrupt-state model. */ }
+        else { error = "unsupported COP0 instruction at " + hex32(address); return false; }
+        break;
     case 0x20: R(rt)=uint32_t(int32_t(int8_t(load8(R(rs)+uint32_t(sx16(x)),error)))); break;
     case 0x21: R(rt)=uint32_t(int32_t(int16_t(load16(R(rs)+uint32_t(sx16(x)),error)))); break;
+    case 0x22: { const uint32_t a=R(rs)+uint32_t(sx16(x)), aligned=a&~3u; const uint32_t m=load32(aligned,error); const unsigned n=a&3u; R(rt)=(R(rt)&(0xffffffffu>>(8*(n+1))))|(m<<(8*(3-n))); break; } // lwl
     case 0x23: R(rt)=load32(R(rs)+uint32_t(sx16(x)),error); break; case 0x24: R(rt)=load8(R(rs)+uint32_t(sx16(x)),error); break; case 0x25: R(rt)=load16(R(rs)+uint32_t(sx16(x)),error); break;
     case 0x28: store8(R(rs)+uint32_t(sx16(x)),uint8_t(R(rt)),error); break; case 0x29: store16(R(rs)+uint32_t(sx16(x)),uint16_t(R(rt)),error); break; case 0x2b: store32(R(rs)+uint32_t(sx16(x)),R(rt),error); break;
+    case 0x2a: { const uint32_t a=R(rs)+uint32_t(sx16(x)), aligned=a&~3u; uint32_t m=load32(aligned,error); const unsigned n=a&3u; m=(m&(0xffffffffu>>(8*(n+1))))|(R(rt)>>(8*(3-n))); store32(aligned,m,error); break; } // swl
+    case 0x2e: { const uint32_t a=R(rs)+uint32_t(sx16(x)), aligned=a&~3u; uint32_t m=load32(aligned,error); const unsigned n=a&3u; m=(m&(0xffffffffu<<(8*(3-n))))|(R(rt)<<(8*n)); store32(aligned,m,error); break; } // swr
     default: error="unsupported MIPS opcode "+hex32(op)+" at "+hex32(address); return false;
     }
     regs_[0]=0; return error.empty();
@@ -127,6 +172,8 @@ bool Runtime::execute(uint32_t x, uint32_t address, bool& delayed, uint32_t& tar
 bool Runtime::run(uint64_t max_steps, std::string& stop_reason) {
     std::string error;
     for (; steps_ < max_steps; ++steps_) {
+        if (handle_bios_vector(pc_, error)) { regs_[0] = 0; continue; }
+        if (!error.empty()) { stop_reason = error; return false; }
         uint32_t address=pc_, ins=load32(address,error); if(!error.empty()){stop_reason=error;return false;}
         pc_=address+4; bool delayed=false; uint32_t target=0;
         if(!execute(ins,address,delayed,target,error)){stop_reason=error;return false;}
