@@ -9,6 +9,9 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Metadata executable terdeteksi: text base `0x80010000`, entry `0x80011278`, text `339968` bytes.
 - Decoder MIPS R3000A awal membaca `84992` word dan `120` mnemonic/pola opcode.
 - Emitter menghasilkan `private/btn/gen/btn_recompiled.cpp` dan source tersebut berhasil dikompilasi sebagai object C++.
+- GPU software prototype menyediakan VRAM PS1 `1024x512`, GP0/GP1 reset, flat-fill, dan DMA upload.
+- SPU prototype menyediakan 24 voice register, sample RAM, key-on/key-off, dan mixer PCM dasar.
+- Unit test GPU/SPU berhasil dijalankan di host Linux.
 
 ## Menjalankan pipeline
 
@@ -40,7 +43,7 @@ Emitter saat ini adalah fondasi decoder/codegen, bukan game yang sudah playable.
 - MIPS branch delay slot yang akurat.
 - COP0 dan GTE/geometry operations.
 - BIOS/syscall/interrupt abstraction.
-- CD-ROM, DMA, GPU, SPU, controller, memory card.
+- CD-ROM, DMA scheduling, GPU rasterizer lengkap, SPU ADPCM/reverb, controller, memory card.
 - CFG/function discovery agar data table tidak dianggap sebagai instruksi.
 - Runtime memory map dan loader Android.
 - OpenGL ES renderer dan audio backend.

@@ -1,0 +1,39 @@
+#include "ps1_gpu.h"
+#include "ps1_spu.h"
+
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <vector>
+
+int main() {
+    using namespace btn::ps1;
+    Gpu gpu;
+    gpu.fill_rect(10, 20, 4, 2, 0xFF0000);
+    assert(gpu.pixel(10, 20) != 0);
+    assert(gpu.pixel(13, 21) == gpu.pixel(10, 20));
+    const uint32_t upload[] = {0x22221111u, 0x44443333u};
+    gpu.dma_upload(0, 0, 4, 1, upload, 2);
+    assert(gpu.pixel(0, 0) == 0x1111 && gpu.pixel(1, 0) == 0x2222);
+    assert(gpu.pixel(2, 0) == 0x3333 && gpu.pixel(3, 0) == 0x4444);
+    gpu.write_gp1(0x00000000);
+    assert(gpu.pixel(10, 20) == 0);
+
+    Spu spu;
+    const uint8_t sample[] = {127, 127, 127, 127};
+    spu.write_ram(0, sample, sizeof(sample));
+    spu.write_control(0x40);
+    spu.write_voice_register(0, 0x0, 0x3FFF);
+    spu.write_voice_register(0, 0x2, 0x3FFF);
+    spu.write_voice_register(0, 0x4, 0x1000);
+    spu.write_voice_register(0, 0x6, 0);
+    spu.key_on(1);
+    int16_t pcm[8]{};
+    spu.mix(pcm, 4);
+    assert(pcm[0] > 0 && pcm[1] > 0);
+    spu.key_off(1);
+    const int16_t old = pcm[0];
+    spu.mix(pcm, 1);
+    assert(pcm[0] == old);
+    std::cout << "PS1 GPU/SPU component tests: OK\n";
+}
