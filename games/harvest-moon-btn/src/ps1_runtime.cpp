@@ -20,6 +20,7 @@ void Runtime::reset() {
     cop0_.fill(0);
     hi_ = lo_ = pc_ = 0;
     steps_ = 0;
+    scheduler_ticks_ = 0;
     bios_calls_ = 0;
     bios_function_counts_.fill(0);
     for (auto& row : bios_vector_function_counts_) row.fill(0);
@@ -71,6 +72,31 @@ bool Runtime::load_exe_bytes(const std::vector<uint8_t>& file, std::string& erro
     regs_[28] = exe_.gp0;
     pc_ = exe_.pc0;
     return true;
+}
+
+void Runtime::advance_scheduler() {
+    ++scheduler_ticks_;
+
+    // The real R3000A runs at ~33.8688 MHz and generates a 60 Hz VBlank.
+    // This instruction-based approximation is deterministic and intentionally
+    // independent of host wall-clock time.
+    if ((scheduler_ticks_ % 564480u) == 0) i_stat_ |= 0x0001u;
+
+    for (size_t timer = 0; timer < timers_.size(); ++timer) {
+        auto& t = timers_[timer];
+        const uint32_t mode = t[1];
+        if (mode & 0x00000008u) t[0] = 0; // counter reset/synchronization approximation
+        const uint32_t previous = t[0] & 0xffffu;
+        const uint32_t next = (previous + 1u) & 0xffffu;
+        t[0] = next;
+        const bool target_hit = (next == (t[2] & 0xffffu));
+        const bool overflow = (previous == 0xffffu);
+        if ((target_hit && (mode & 0x00000010u)) || (overflow && (mode & 0x00000020u))) {
+            i_stat_ |= uint16_t(0x0010u << timer);
+            if ((mode & 0x00000040u) == 0) t[1] &= ~0x00000070u;
+            if (target_hit && (mode & 0x00000008u)) t[0] = 0;
+        }
+    }
 }
 
 bool Runtime::ram_offset(uint32_t address, size_t width, size_t& offset) const {
@@ -365,6 +391,7 @@ bool Runtime::run(uint64_t max_steps, std::string& stop_reason) {
             bool nested=false; uint32_t ignored=0; if(!execute(delay_ins,delay_pc,nested,ignored,error)){stop_reason=error;return false;}
             pc_=target;
         }
+        advance_scheduler();
     }
     stop_reason="step limit reached"; return true;
 }

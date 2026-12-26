@@ -64,6 +64,7 @@ private:
     bool handle_bios_vector(uint32_t address, std::string& error);
     bool bios_file_call(uint32_t fn, std::string& error);
     bool load_exe_bytes(const std::vector<uint8_t>& file, std::string& error);
+    void advance_scheduler();
     std::string guest_string(uint32_t address, size_t max_len, std::string& error) const;
     uint32_t load32(uint32_t address, std::string& error) const;
     uint16_t load16(uint32_t address, std::string& error) const;
@@ -79,6 +80,7 @@ private:
     std::array<uint32_t, 32> cop0_{};
     uint32_t hi_ = 0, lo_ = 0, pc_ = 0;
     uint64_t steps_ = 0;
+    uint64_t scheduler_ticks_ = 0;
     uint64_t bios_calls_ = 0;
     std::array<uint64_t, 256> bios_function_counts_{};
     std::array<std::array<uint64_t, 256>, 3> bios_vector_function_counts_{};
