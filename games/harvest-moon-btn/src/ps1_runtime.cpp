@@ -211,7 +211,7 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
         default:
             break;
         }
-    } else if (vector == 0x000000b0u) {
+    } else if (vector == 0x000000b0u && !(fn >= 0x07u && fn <= 0x0du) && fn != 0x20u) {
         switch (fn) {
         case 0x19u: // SetCustomExitFromException(addr)
             custom_exception_handler_ = regs_[4];

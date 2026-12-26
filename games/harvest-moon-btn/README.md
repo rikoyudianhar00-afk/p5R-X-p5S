@@ -29,6 +29,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Completion CD-ROM kini memicu event hardware class `0xF0000003` untuk spec interrupted/acknowledged/completed/data-ready, sedangkan VBlank memicu class `0xF0000001`.
 - Event mode callback `0x1000` kini memakai antrean dan frame MIPS: context register/HI/LO/PC disimpan, `$ra` diarahkan ke trampoline `0x800000BC`, callback guest dijalankan, lalu context dipulihkan saat callback melakukan `jr $ra`; uji sintetis VBlank berhasil kembali ke loop pemanggil tanpa trap.
 - DMA channel CD-ROM kini mengangkat `I_STAT` bit 3 dan mengirim event class `0xF0000004` untuk interrupted/completed/data-ready setelah transfer FIFO berhasil.
+- Dispatcher B0 diperbaiki agar fungsi event tidak tertelan oleh handler utility umum; uji callback VBlank sekarang benar-benar mengeksekusi callback guest (`gpu=1`) dan kembali ke loop. Executable asli masih belum membuka event atau mengeluarkan `Setloc/ReadN`, sehingga blocker berikutnya berada pada inisialisasi driver CD game.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
