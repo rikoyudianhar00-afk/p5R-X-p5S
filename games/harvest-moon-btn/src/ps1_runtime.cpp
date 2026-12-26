@@ -395,6 +395,10 @@ void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
         const size_t transferred = cdrom_.dma_read(ram_.data() + offset, bytes);
         if (transferred == 0) { error = "CD DMA requested with empty data FIFO"; return; }
         cd_dma_control_ &= ~0x01000000u; // clear active/start bit in the HLE model
+        i_stat_ |= 0x0008u; // DMA channel 3 interrupt
+        deliver_event(0xf0000004u, 0x0002u); // DMA interrupted
+        deliver_event(0xf0000004u, 0x0020u); // DMA completed
+        deliver_event(0xf0000004u, 0x0040u); // DMA data-ready/completion data
         return;
     }
     if (a == 0x1f801810u) { ++stats_.gpu_mmio; gpu_.write_gp0(v); return; }

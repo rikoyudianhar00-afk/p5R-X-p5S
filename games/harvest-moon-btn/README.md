@@ -28,6 +28,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - HLE event BIOS B0 kini menyediakan `DeliverEvent`, `OpenEvent`, `CloseEvent`, `WaitEvent`, `TestEvent`, `EnableEvent`, `DisableEvent`, dan `UnDeliverEvent` dengan tabel handle 32 slot; trace game tetap tanpa call event sampai 10.000.000 instruksi.
 - Completion CD-ROM kini memicu event hardware class `0xF0000003` untuk spec interrupted/acknowledged/completed/data-ready, sedangkan VBlank memicu class `0xF0000001`.
 - Event mode callback `0x1000` kini memakai antrean dan frame MIPS: context register/HI/LO/PC disimpan, `$ra` diarahkan ke trampoline `0x800000BC`, callback guest dijalankan, lalu context dipulihkan saat callback melakukan `jr $ra`; uji sintetis VBlank berhasil kembali ke loop pemanggil tanpa trap.
+- DMA channel CD-ROM kini mengangkat `I_STAT` bit 3 dan mengirim event class `0xF0000004` untuk interrupted/completed/data-ready setelah transfer FIFO berhasil.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline
