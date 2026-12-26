@@ -24,6 +24,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Utility BIOS yang teramati kini menyimpan state minimal `InitHeap`, `SetCustomExitFromException`, `ChangeClearRCnt`, dan `ChangeClearPad`, serta memproses aman string `printf`/`std_out_puts`.
 - Disassembly call-site terakhir menunjukkan loop menunggu status event/kernel di RAM sekitar `0x8006AC9E`; implementasi event queue, scheduler timer, dan interrupt delivery BIOS masih diperlukan sebelum jalur CD-ROM `Setloc/ReadN` aktif.
 - Scheduler timer deterministik berbasis instruksi kini menaikkan counter timer dan VBlank `I_STAT`; trace 100.000.000 instruksi tetap tanpa trap dan berpindah ke PC `0x80032E20`, tetapi belum menghasilkan command CD-ROM sehingga delivery interrupt/event queue masih menjadi pekerjaan berikutnya.
+- Delivery interrupt MIPS kini memeriksa `I_STAT & I_MASK`, COP0 Status IE/mask, dan vector `0x80000080` sebelum masuk exception; vector kosong tidak dipaksa sehingga boot tetap aman.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline

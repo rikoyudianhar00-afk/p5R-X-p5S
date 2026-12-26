@@ -99,6 +99,24 @@ void Runtime::advance_scheduler() {
     }
 }
 
+bool Runtime::deliver_interrupt(std::string& error) {
+    const uint16_t pending = uint16_t(i_stat_ & i_mask_);
+    const uint32_t status = cop0_[12];
+    // Status.IEc and one of the hardware interrupt mask bits must be enabled.
+    if (pending == 0 || (status & 0x00000001u) == 0 || (status & 0x0000ff00u) == 0) return false;
+    const uint32_t vector = 0x80000080u;
+    const uint32_t instruction = load32(vector, error);
+    if (!error.empty()) return false;
+    // A zero-filled vector means the executable has not installed an exception
+    // handler yet; leave the pending source visible instead of trapping into RAM.
+    if (instruction == 0) return false;
+    cop0_[14] = pc_;
+    cop0_[13] = (cop0_[13] & 0xffffc0ffu) | 0x00000400u; // Cause.IP2
+    cop0_[12] = (status & ~0x0000003fu) | ((status & 0x0000000fu) << 2);
+    pc_ = vector;
+    return true;
+}
+
 bool Runtime::ram_offset(uint32_t address, size_t width, size_t& offset) const {
     if (address < kRamBase || uint64_t(address - kRamBase) + width > ram_.size()) return false;
     offset = address - kRamBase; return true;
@@ -381,6 +399,8 @@ bool Runtime::execute(uint32_t x, uint32_t address, bool& delayed, uint32_t& tar
 bool Runtime::run(uint64_t max_steps, std::string& stop_reason) {
     std::string error;
     for (; steps_ < max_steps; ++steps_) {
+        if (deliver_interrupt(error)) { regs_[0] = 0; continue; }
+        if (!error.empty()) { stop_reason = error; return false; }
         if (handle_bios_vector(pc_, error)) { regs_[0] = 0; continue; }
         if (!error.empty()) { stop_reason = error; return false; }
         uint32_t address=pc_, ins=load32(address,error); if(!error.empty()){stop_reason=error;return false;}
