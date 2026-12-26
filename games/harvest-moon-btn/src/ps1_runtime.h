@@ -66,6 +66,7 @@ private:
     bool bios_file_call(uint32_t fn, std::string& error);
     bool load_exe_bytes(const std::vector<uint8_t>& file, std::string& error);
     void advance_scheduler();
+    void deliver_event(uint32_t cls, uint32_t spec);
     bool deliver_interrupt(std::string& error);
     std::string guest_string(uint32_t address, size_t max_len, std::string& error) const;
     uint32_t load32(uint32_t address, std::string& error) const;
@@ -98,6 +99,7 @@ private:
     uint32_t custom_exception_handler_ = 0;
     uint32_t pad_clear_mode_ = 0;
     std::array<Event, 32> events_{};
+    bool cd_irq_observed_ = false;
     Gpu gpu_;
     Spu spu_;
     CdRom cdrom_;

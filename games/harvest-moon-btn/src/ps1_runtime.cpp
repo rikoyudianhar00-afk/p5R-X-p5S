@@ -33,6 +33,7 @@ void Runtime::reset() {
     custom_exception_handler_ = 0;
     pad_clear_mode_ = 0;
     events_ = {};
+    cd_irq_observed_ = false;
     files_ = {};
     stats_ = {};
     cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
@@ -81,7 +82,20 @@ void Runtime::advance_scheduler() {
     // The real R3000A runs at ~33.8688 MHz and generates a 60 Hz VBlank.
     // This instruction-based approximation is deterministic and intentionally
     // independent of host wall-clock time.
-    if ((scheduler_ticks_ % 564480u) == 0) i_stat_ |= 0x0001u;
+    if ((scheduler_ticks_ % 564480u) == 0) {
+        i_stat_ |= 0x0001u;
+        deliver_event(0xf0000001u, 0x0002u); // VBlank interrupt
+        deliver_event(0xf0000001u, 0x1000u); // VBlank general interrupt
+    }
+
+    const bool cd_irq = cdrom_.irq_pending();
+    if (cd_irq && !cd_irq_observed_) {
+        deliver_event(0xf0000003u, 0x0002u); // CD-ROM interrupted
+        deliver_event(0xf0000003u, 0x0010u); // command acknowledged
+        deliver_event(0xf0000003u, 0x0020u); // command completed
+        if (cdrom_.data_available()) deliver_event(0xf0000003u, 0x0040u); // data ready
+    }
+    cd_irq_observed_ = cd_irq;
 
     for (size_t timer = 0; timer < timers_.size(); ++timer) {
         auto& t = timers_[timer];
@@ -97,6 +111,15 @@ void Runtime::advance_scheduler() {
             if ((mode & 0x00000040u) == 0) t[1] &= ~0x00000070u;
             if (target_hit && (mode & 0x00000008u)) t[0] = 0;
         }
+    }
+}
+
+void Runtime::deliver_event(uint32_t cls, uint32_t spec) {
+    for (auto& event : events_) {
+        if (!event.used || !event.enabled || event.cls != cls || event.spec != spec) continue;
+        if ((event.mode & 0x3000u) == 0x2000u) event.pending = true;
+        // Callback mode (0x1000) remains busy. Executing an arbitrary guest
+        // callback from the scheduler will be added with a proper call frame.
     }
 }
 
@@ -206,9 +229,7 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
         };
         switch (fn) {
         case 0x07u: // DeliverEvent(class, spec)
-            for (auto& event : events_) {
-                if (event.used && event.enabled && event.cls == regs_[4] && event.spec == regs_[5]) event.pending = true;
-            }
+            deliver_event(regs_[4], regs_[5]);
             regs_[2] = 0;
             break;
         case 0x08u: { // OpenEvent(class, spec, mode, func)
