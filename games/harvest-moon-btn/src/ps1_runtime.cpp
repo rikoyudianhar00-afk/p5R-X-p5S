@@ -28,6 +28,9 @@ void Runtime::reset() {
     dma_dpcr_ = dma_dicr_ = 0;
     timers_ = {};
     memctl_ = {};
+    heap_base_ = heap_end_ = 0;
+    custom_exception_handler_ = 0;
+    pad_clear_mode_ = 0;
     files_ = {};
     stats_ = {};
     cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
@@ -103,8 +106,60 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
         pc_ = regs_[31];
         return true;
     }
-    // Minimal BIOS compatibility layer. These services return through ra and allow
-    // game initialization to continue until CD-ROM/IRQ services are needed.
+    // Stateful BIOS compatibility for utility calls observed during executable boot.
+    // These are deliberately small HLE implementations: they preserve the ABI and
+    // state that callers can inspect without pretending to emulate the full BIOS.
+    if (vector == 0x000000a0u) {
+        switch (fn) {
+        case 0x13u: // SaveState(buf)
+            regs_[2] = 0;
+            break;
+        case 0x39u: // InitHeap(addr, size)
+            heap_base_ = regs_[4];
+            heap_end_ = regs_[4] + regs_[5];
+            regs_[2] = 0;
+            break;
+        case 0x3fu: { // printf(text, ...): consume the format string safely.
+            std::string ignored = guest_string(regs_[4], 1024, error);
+            if (!error.empty()) { error.clear(); ignored.clear(); }
+            regs_[2] = uint32_t(ignored.size());
+            break;
+        }
+        case 0x54u: // CdInit
+        case 0x71u: // CdInit alias
+        case 0x56u: // CdRemove
+        case 0x72u: // CdRemove alias
+            regs_[2] = 0;
+            break;
+        default:
+            break;
+        }
+    } else if (vector == 0x000000b0u) {
+        switch (fn) {
+        case 0x19u: // SetCustomExitFromException(addr)
+            custom_exception_handler_ = regs_[4];
+            regs_[2] = 0;
+            break;
+        case 0x3fu: { // std_out_puts(src)
+            std::string ignored = guest_string(regs_[4], 1024, error);
+            if (!error.empty()) { error.clear(); ignored.clear(); }
+            regs_[2] = 0;
+            break;
+        }
+        case 0x5bu: // ChangeClearPad(int)
+            pad_clear_mode_ = regs_[4];
+            regs_[2] = 0;
+            break;
+        default:
+            break;
+        }
+    } else if (vector == 0x000000c0u && fn == 0x0au) { // ChangeClearRCnt(t, flag)
+        if (regs_[4] < timers_.size()) timers_[regs_[4]][1] = regs_[5];
+        regs_[2] = 0;
+    }
+
+    // Remaining BIOS calls return through ra and allow initialization to continue
+    // until a more complete device/interrupt implementation is needed.
     switch (vector) {
     case 0x000000a0u: // file, stdio, cache and utility calls
     case 0x000000b0u: // controller and device calls

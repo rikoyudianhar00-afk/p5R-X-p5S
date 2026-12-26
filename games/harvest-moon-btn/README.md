@@ -21,6 +21,8 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Boot loop BIN-mounted 100.000.000 instruksi juga stabil tanpa trap; hardware trace mencatat GPU 1.688.700, timer 3.377.401, interrupt 12, CD-ROM MMIO 6, dan DMA CD-ROM 0.
 - Trace BIOS/CD-ROM 10.000.000 instruksi mencatat BIOS A0 `0x13/0x39/0x3F/0x72`, B0 `0x19/0x3F/0x5B`, C0 `0x0A`, serta CD command `Getstat (0x01)` satu kali; IRQ CD-ROM sudah dipetakan ke I_STAT bit 2.
 - BIOS call trace juga menyimpan vector, function ID, return PC, dan argumen A0–A3 untuk investigasi call site; pada boot loop ini belum ada FileOpen/FileRead/ReadN/DMA.
+- Utility BIOS yang teramati kini menyimpan state minimal `InitHeap`, `SetCustomExitFromException`, `ChangeClearRCnt`, dan `ChangeClearPad`, serta memproses aman string `printf`/`std_out_puts`.
+- Disassembly call-site terakhir menunjukkan loop menunggu status event/kernel di RAM sekitar `0x8006AC9E`; implementasi event queue, scheduler timer, dan interrupt delivery BIOS masih diperlukan sebelum jalur CD-ROM `Setloc/ReadN` aktif.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline

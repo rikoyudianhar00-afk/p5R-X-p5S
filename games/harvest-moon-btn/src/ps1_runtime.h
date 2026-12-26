@@ -89,6 +89,10 @@ private:
     uint32_t dma_dicr_ = 0;
     std::array<std::array<uint32_t, 3>, 3> timers_{};
     std::array<uint32_t, 28> memctl_{};
+    uint32_t heap_base_ = 0;
+    uint32_t heap_end_ = 0;
+    uint32_t custom_exception_handler_ = 0;
+    uint32_t pad_clear_mode_ = 0;
     Gpu gpu_;
     Spu spu_;
     CdRom cdrom_;
