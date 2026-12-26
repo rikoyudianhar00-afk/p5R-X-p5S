@@ -32,6 +32,7 @@ void Runtime::reset() {
     heap_base_ = heap_end_ = 0;
     custom_exception_handler_ = 0;
     pad_clear_mode_ = 0;
+    events_ = {};
     files_ = {};
     stats_ = {};
     cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
@@ -197,6 +198,59 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
         default:
             break;
         }
+    } else if (vector == 0x000000b0u && fn >= 0x07u && fn <= 0x0du) {
+        auto event_index = [&](uint32_t handle) -> Event* {
+            if (handle < 0xf0000000u || handle >= 0xf0000020u) return nullptr;
+            Event& event = events_[handle - 0xf0000000u];
+            return event.used ? &event : nullptr;
+        };
+        switch (fn) {
+        case 0x07u: // DeliverEvent(class, spec)
+            for (auto& event : events_) {
+                if (event.used && event.enabled && event.cls == regs_[4] && event.spec == regs_[5]) event.pending = true;
+            }
+            regs_[2] = 0;
+            break;
+        case 0x08u: { // OpenEvent(class, spec, mode, func)
+            regs_[2] = 0xffffffffu;
+            for (size_t i = 0; i < events_.size(); ++i) if (!events_[i].used) {
+                events_[i] = {true, false, false, regs_[4], regs_[5], regs_[6], regs_[7]};
+                regs_[2] = 0xf0000000u + uint32_t(i);
+                break;
+            }
+            break;
+        }
+        case 0x09u: { // CloseEvent(event)
+            if (Event* event = event_index(regs_[4])) *event = {};
+            regs_[2] = 0;
+            break;
+        }
+        case 0x0au: { // WaitEvent(event): nonblocking HLE poll
+            if (Event* event = event_index(regs_[4])) { regs_[2] = event->pending ? 1u : 0u; event->pending = false; }
+            else regs_[2] = 0;
+            break;
+        }
+        case 0x0bu: { // TestEvent(event)
+            if (Event* event = event_index(regs_[4])) { regs_[2] = event->pending ? 1u : 0u; event->pending = false; }
+            else regs_[2] = 0;
+            break;
+        }
+        case 0x0cu: // EnableEvent(event)
+            if (Event* event = event_index(regs_[4])) event->enabled = true;
+            regs_[2] = 1;
+            break;
+        case 0x0du: // DisableEvent(event)
+            if (Event* event = event_index(regs_[4])) event->enabled = false;
+            regs_[2] = 1;
+            break;
+        default: break;
+        }
+        if (regs_[31] == 0) { error = "BIOS event call with null return address"; return false; }
+        pc_ = regs_[31];
+        return true;
+    } else if (vector == 0x000000b0u && fn == 0x20u) { // UnDeliverEvent(class, spec)
+        for (auto& event : events_) if (event.used && event.cls == regs_[4] && event.spec == regs_[5]) event.pending = false;
+        regs_[2] = 0;
     } else if (vector == 0x000000c0u && fn == 0x0au) { // ChangeClearRCnt(t, flag)
         if (regs_[4] < timers_.size()) timers_[regs_[4]][1] = regs_[5];
         regs_[2] = 0;

@@ -60,6 +60,7 @@ public:
 
 private:
     struct FileHandle { bool used = false; std::vector<uint8_t> data; size_t position = 0; };
+    struct Event { bool used = false; bool enabled = false; bool pending = false; uint32_t cls = 0; uint32_t spec = 0; uint32_t mode = 0; uint32_t func = 0; };
     bool execute(uint32_t instruction, uint32_t address, bool& delayed, uint32_t& target, std::string& error);
     bool handle_bios_vector(uint32_t address, std::string& error);
     bool bios_file_call(uint32_t fn, std::string& error);
@@ -96,6 +97,7 @@ private:
     uint32_t heap_end_ = 0;
     uint32_t custom_exception_handler_ = 0;
     uint32_t pad_clear_mode_ = 0;
+    std::array<Event, 32> events_{};
     Gpu gpu_;
     Spu spu_;
     CdRom cdrom_;
