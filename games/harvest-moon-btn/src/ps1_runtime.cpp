@@ -34,6 +34,11 @@ void Runtime::reset() {
     pad_clear_mode_ = 0;
     events_ = {};
     cd_irq_observed_ = false;
+    callback_queue_.fill(0);
+    callback_head_ = callback_tail_ = callback_count_ = 0;
+    callback_active_ = false;
+    callback_saved_regs_.fill(0);
+    callback_saved_hi_ = callback_saved_lo_ = callback_saved_pc_ = 0;
     files_ = {};
     stats_ = {};
     cd_dma_base_ = cd_dma_block_ = cd_dma_control_ = 0;
@@ -117,9 +122,13 @@ void Runtime::advance_scheduler() {
 void Runtime::deliver_event(uint32_t cls, uint32_t spec) {
     for (auto& event : events_) {
         if (!event.used || !event.enabled || event.cls != cls || event.spec != spec) continue;
-        if ((event.mode & 0x3000u) == 0x2000u) event.pending = true;
-        // Callback mode (0x1000) remains busy. Executing an arbitrary guest
-        // callback from the scheduler will be added with a proper call frame.
+        if ((event.mode & 0x3000u) == 0x2000u) {
+            event.pending = true;
+        } else if ((event.mode & 0x3000u) == 0x1000u && event.func != 0 && callback_count_ < callback_queue_.size()) {
+            callback_queue_[callback_tail_] = event.func;
+            callback_tail_ = uint8_t((callback_tail_ + 1u) % callback_queue_.size());
+            ++callback_count_;
+        }
     }
 }
 
@@ -474,6 +483,29 @@ bool Runtime::execute(uint32_t x, uint32_t address, bool& delayed, uint32_t& tar
 bool Runtime::run(uint64_t max_steps, std::string& stop_reason) {
     std::string error;
     for (; steps_ < max_steps; ++steps_) {
+        if (callback_active_ && pc_ == kEventReturnTrampoline) {
+            regs_ = callback_saved_regs_;
+            hi_ = callback_saved_hi_;
+            lo_ = callback_saved_lo_;
+            pc_ = callback_saved_pc_;
+            callback_active_ = false;
+            regs_[0] = 0;
+            continue;
+        }
+        if (!callback_active_ && callback_count_ != 0) {
+            callback_saved_regs_ = regs_;
+            callback_saved_hi_ = hi_;
+            callback_saved_lo_ = lo_;
+            callback_saved_pc_ = pc_;
+            const uint32_t callback = callback_queue_[callback_head_];
+            callback_head_ = uint8_t((callback_head_ + 1u) % callback_queue_.size());
+            --callback_count_;
+            callback_active_ = true;
+            regs_[31] = kEventReturnTrampoline;
+            pc_ = callback;
+            regs_[0] = 0;
+            continue;
+        }
         if (deliver_interrupt(error)) { regs_[0] = 0; continue; }
         if (!error.empty()) { stop_reason = error; return false; }
         if (handle_bios_vector(pc_, error)) { regs_[0] = 0; continue; }

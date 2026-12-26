@@ -26,7 +26,8 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Scheduler timer deterministik berbasis instruksi kini menaikkan counter timer dan VBlank `I_STAT`; trace 100.000.000 instruksi tetap tanpa trap dan berpindah ke PC `0x80032E20`, tetapi belum menghasilkan command CD-ROM sehingga delivery interrupt/event queue masih menjadi pekerjaan berikutnya.
 - Delivery interrupt MIPS kini memeriksa `I_STAT & I_MASK`, COP0 Status IE/mask, dan vector `0x80000080` sebelum masuk exception; vector kosong tidak dipaksa sehingga boot tetap aman.
 - HLE event BIOS B0 kini menyediakan `DeliverEvent`, `OpenEvent`, `CloseEvent`, `WaitEvent`, `TestEvent`, `EnableEvent`, `DisableEvent`, dan `UnDeliverEvent` dengan tabel handle 32 slot; trace game tetap tanpa call event sampai 10.000.000 instruksi.
-- Completion CD-ROM kini memicu event hardware class `0xF0000003` untuk spec interrupted/acknowledged/completed/data-ready, sedangkan VBlank memicu class `0xF0000001`; mode callback `0x1000` belum mengeksekusi callback guest dan tetap busy.
+- Completion CD-ROM kini memicu event hardware class `0xF0000003` untuk spec interrupted/acknowledged/completed/data-ready, sedangkan VBlank memicu class `0xF0000001`.
+- Event mode callback `0x1000` kini memakai antrean dan frame MIPS: context register/HI/LO/PC disimpan, `$ra` diarahkan ke trampoline `0x800000BC`, callback guest dijalankan, lalu context dipulihkan saat callback melakukan `jr $ra`; uji sintetis VBlank berhasil kembali ke loop pemanggil tanpa trap.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
 
 ## Menjalankan pipeline

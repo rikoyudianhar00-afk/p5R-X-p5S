@@ -100,6 +100,16 @@ private:
     uint32_t pad_clear_mode_ = 0;
     std::array<Event, 32> events_{};
     bool cd_irq_observed_ = false;
+    static constexpr uint32_t kEventReturnTrampoline = 0x800000bcu;
+    std::array<uint32_t, 32> callback_queue_{};
+    uint8_t callback_head_ = 0;
+    uint8_t callback_tail_ = 0;
+    uint8_t callback_count_ = 0;
+    bool callback_active_ = false;
+    std::array<uint32_t, 32> callback_saved_regs_{};
+    uint32_t callback_saved_hi_ = 0;
+    uint32_t callback_saved_lo_ = 0;
+    uint32_t callback_saved_pc_ = 0;
     Gpu gpu_;
     Spu spu_;
     CdRom cdrom_;
