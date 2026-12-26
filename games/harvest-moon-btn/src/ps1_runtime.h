@@ -27,6 +27,13 @@ struct HardwareStats {
     uint64_t memctl_mmio = 0;
 };
 
+struct BiosCallRecord {
+    uint32_t vector = 0;
+    uint32_t function = 0;
+    uint32_t return_pc = 0;
+    std::array<uint32_t, 4> args{};
+};
+
 class Runtime {
 public:
     static constexpr uint32_t kRamBase = 0x80000000u;
@@ -48,6 +55,7 @@ public:
     uint64_t bios_calls() const { return bios_calls_; }
     const std::array<uint64_t, 256>& bios_function_counts() const { return bios_function_counts_; }
     const std::array<std::array<uint64_t, 256>, 3>& bios_vector_function_counts() const { return bios_vector_function_counts_; }
+    const std::vector<BiosCallRecord>& bios_trace() const { return bios_trace_; }
     const HardwareStats& hardware_stats() const { return stats_; }
 
 private:
@@ -74,6 +82,7 @@ private:
     uint64_t bios_calls_ = 0;
     std::array<uint64_t, 256> bios_function_counts_{};
     std::array<std::array<uint64_t, 256>, 3> bios_vector_function_counts_{};
+    std::vector<BiosCallRecord> bios_trace_;
     uint16_t i_stat_ = 0;
     uint16_t i_mask_ = 0;
     uint32_t dma_dpcr_ = 0;

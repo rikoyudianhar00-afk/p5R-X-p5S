@@ -23,6 +23,7 @@ void Runtime::reset() {
     bios_calls_ = 0;
     bios_function_counts_.fill(0);
     for (auto& row : bios_vector_function_counts_) row.fill(0);
+    bios_trace_.clear();
     i_stat_ = i_mask_ = 0;
     dma_dpcr_ = dma_dicr_ = 0;
     timers_ = {};
@@ -82,6 +83,7 @@ bool Runtime::handle_bios_vector(uint32_t address, std::string& error) {
     ++bios_function_counts_[fn];
     const size_t vector_index = vector == 0x000000a0u ? 0 : (vector == 0x000000b0u ? 1 : 2);
     ++bios_vector_function_counts_[vector_index][fn];
+    if (bios_trace_.size() < 256) bios_trace_.push_back({vector, fn, regs_[31], {regs_[4], regs_[5], regs_[6], regs_[7]}});
     if (vector == 0x000000a0u && fn == 0x51u) {
         std::string path = guest_string(regs_[4], 255, error);
         if (!error.empty()) return false;
