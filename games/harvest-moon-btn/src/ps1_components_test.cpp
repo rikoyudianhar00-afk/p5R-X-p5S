@@ -40,6 +40,18 @@ int main() {
     gpu.write_gp0(65u << 16); // CLUT x=16, y=1
     gpu.write_gp0(1u | (1u << 16));
     assert(gpu.pixel(50, 50) == 31);
+    gpu.write_gp0(0x30ff0000u); // Gouraud: red -> green -> blue
+    gpu.write_gp0(100u | (100u << 16));
+    gpu.write_gp0(0x0000ff00u);
+    gpu.write_gp0(110u | (100u << 16));
+    gpu.write_gp0(0x000000ffu);
+    gpu.write_gp0(100u | (110u << 16));
+    assert(gpu.pixel(103, 103) != 0);
+    gpu.write_gp0(0x24ffffffu); // 4-bit textured triangle, white modulation
+    gpu.write_gp0(60u | (60u << 16)); gpu.write_gp0(65u << 16);
+    gpu.write_gp0(70u | (60u << 16)); gpu.write_gp0(65u << 16);
+    gpu.write_gp0(60u | (70u << 16)); gpu.write_gp0(65u << 16);
+    assert(gpu.pixel(61, 61) == 31);
 
     Spu spu;
     const uint8_t sample[] = {127, 127, 127, 127};

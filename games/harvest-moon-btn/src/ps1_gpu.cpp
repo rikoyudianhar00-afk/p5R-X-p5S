@@ -84,6 +84,53 @@ uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
     return uint16_t(std::clamp(r, 0, 31) | (std::clamp(g, 0, 31) << 5) | (std::clamp(b, 0, 31) << 10));
 }
 
+void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
+                                 uint32_t c0, uint32_t c1, uint32_t c2) {
+    const int min_x = std::max({0, draw_area_x0_, std::min({x0, x1, x2})});
+    const int max_x = std::min({kWidth - 1, draw_area_x1_, std::max({x0, x1, x2})});
+    const int min_y = std::max({0, draw_area_y0_, std::min({y0, y1, y2})});
+    const int max_y = std::min({kHeight - 1, draw_area_y1_, std::max({y0, y1, y2})});
+    const int area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (area == 0) return;
+    auto channel = [](uint32_t c, int shift) { return int((c >> shift) & 0xffu); };
+    for (int y = min_y; y <= max_y; ++y) for (int x = min_x; x <= max_x; ++x) {
+        const int e2 = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+        const int e0 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+        const int e1 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
+        if (!((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) || (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0))) continue;
+        auto interp = [&](int shift) { return std::clamp((e0 * channel(c0, shift) + e1 * channel(c1, shift) + e2 * channel(c2, shift)) / area, 0, 255); };
+        const uint16_t color = rgb24_to_555(uint32_t(interp(0)) | (uint32_t(interp(8)) << 8) | (uint32_t(interp(16)) << 16));
+        put_pixel(x, y, color);
+    }
+}
+
+void Gpu::draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1, int u1, int v1,
+                                 int x2, int y2, int u2, int v2, uint16_t clut, int depth,
+                                 uint32_t c0, uint32_t c1, uint32_t c2) {
+    const int min_x = std::max({0, draw_area_x0_, std::min({x0, x1, x2})});
+    const int max_x = std::min({kWidth - 1, draw_area_x1_, std::max({x0, x1, x2})});
+    const int min_y = std::max({0, draw_area_y0_, std::min({y0, y1, y2})});
+    const int max_y = std::min({kHeight - 1, draw_area_y1_, std::max({y0, y1, y2})});
+    const int area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (area == 0) return;
+    auto channel = [](uint32_t c, int shift) { return int((c >> shift) & 0xffu); };
+    for (int y = min_y; y <= max_y; ++y) for (int x = min_x; x <= max_x; ++x) {
+        const int e2 = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+        const int e0 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+        const int e1 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
+        if (!((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) || (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0))) continue;
+        const int u = (e0 * u0 + e1 * u1 + e2 * u2) / area, v = (e0 * v0 + e1 * v1 + e2 * v2) / area;
+        uint16_t texel = sample_texture(u, v, clut, depth);
+        if ((texel & 0x7fffu) == 0) continue;
+        const int r = std::clamp((e0 * channel(c0, 0) + e1 * channel(c1, 0) + e2 * channel(c2, 0)) / area, 0, 255);
+        const int g = std::clamp((e0 * channel(c0, 8) + e1 * channel(c1, 8) + e2 * channel(c2, 8)) / area, 0, 255);
+        const int b = std::clamp((e0 * channel(c0, 16) + e1 * channel(c1, 16) + e2 * channel(c2, 16)) / area, 0, 255);
+        const int tr = ((texel >> 0) & 31) * r / 255, tg = ((texel >> 5) & 31) * g / 255, tb = ((texel >> 10) & 31) * b / 255;
+        texel = uint16_t(tr | (tg << 5) | (tb << 10) | (texel & 0x8000u));
+        put_pixel(x, y, blend_pixel(texel, pixel(x, y)));
+    }
+}
+
 void Gpu::draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color) {
     const int min_x = std::max(0, std::min({x0, x1, x2}));
     const int max_x = std::min(kWidth - 1, std::max({x0, x1, x2}));
@@ -116,6 +163,8 @@ void Gpu::write_gp0(uint32_t command) {
     if (packet_.empty()) {
         const uint8_t op = uint8_t(command >> 24);
         packet_expected_ = op == 0x02 ? 3 : op == 0x20 ? 4 : op == 0x28 ? 5 :
+            op == 0x24 || op == 0x25 || op == 0x26 ? 7 : op == 0x2c || op == 0x2d || op == 0x2e ? 9 :
+            op == 0x30 ? 6 : op == 0x34 || op == 0x35 || op == 0x36 ? 9 : op == 0x38 ? 8 : op == 0x3c || op == 0x3d || op == 0x3e ? 12 :
             op == 0x60 ? 3 : op == 0x64 || op == 0x65 || op == 0x66 ? 4 : op == 0xa0 ? 3 : 1;
     }
     packet_.push_back(command);
@@ -167,6 +216,34 @@ void Gpu::finish_packet() {
             if (dx < draw_area_x0_ || dx > draw_area_x1_ || dy < draw_area_y0_ || dy > draw_area_y1_) continue;
             put_pixel(dx, dy, blend_pixel(texel, pixel(dx, dy)));
         }
+    } else if ((op == 0x24 || op == 0x25 || op == 0x26) && packet_.size() >= 7) {
+        int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2);
+        const int depth = op - 0x24;
+        draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu),
+            x1, y1, int(packet_[4] & 0xffu), int((packet_[4] >> 8) & 0xffu),
+            x2, y2, int(packet_[6] & 0xffu), int((packet_[6] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth,
+            packet_[0] & 0xffffffu, packet_[0] & 0xffffffu, packet_[0] & 0xffffffu);
+    } else if ((op == 0x2c || op == 0x2d || op == 0x2e) && packet_.size() >= 9) {
+        int x0, y0, x1, y1, x2, y2, x3, y3; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2); coord(packet_[7], x3, y3);
+        const int depth = op - 0x2c; const uint16_t clut = uint16_t(packet_[2] >> 16);
+        draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x1, y1, int(packet_[4] & 0xffu), int((packet_[4] >> 8) & 0xffu), x2, y2, int(packet_[6] & 0xffu), int((packet_[6] >> 8) & 0xffu), clut, depth, color, color, color);
+        draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x2, y2, int(packet_[6] & 0xffu), int((packet_[6] >> 8) & 0xffu), x3, y3, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), clut, depth, color, color, color);
+    } else if (op == 0x30 && packet_.size() >= 6) {
+        int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2);
+        draw_gouraud_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, packet_[2] & 0xffffffu, packet_[4] & 0xffffffu);
+    } else if (op == 0x38 && packet_.size() >= 8) {
+        int x0, y0, x1, y1, x2, y2, x3, y3; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2); coord(packet_[7], x3, y3);
+        draw_gouraud_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, packet_[2] & 0xffffffu, packet_[4] & 0xffffffu);
+        draw_gouraud_triangle(x0, y0, x2, y2, x3, y3, packet_[0] & 0xffffffu, packet_[4] & 0xffffffu, packet_[6] & 0xffffffu);
+    } else if ((op == 0x34 || op == 0x35 || op == 0x36) && packet_.size() >= 9) {
+        int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[4], x1, y1); coord(packet_[7], x2, y2);
+        const int depth = op - 0x34;
+        draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x1, y1, int(packet_[5] & 0xffu), int((packet_[5] >> 8) & 0xffu), x2, y2, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth, packet_[0] & 0xffffffu, packet_[3] & 0xffffffu, packet_[6] & 0xffffffu);
+    } else if ((op == 0x3c || op == 0x3d || op == 0x3e) && packet_.size() >= 12) {
+        const int depth = op - 0x3c; int x0, y0, x1, y1, x2, y2, x3, y3;
+        coord(packet_[1], x0, y0); coord(packet_[4], x1, y1); coord(packet_[7], x2, y2); coord(packet_[10], x3, y3);
+        draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x1, y1, int(packet_[5] & 0xffu), int((packet_[5] >> 8) & 0xffu), x2, y2, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth, packet_[0] & 0xffffffu, packet_[3] & 0xffffffu, packet_[6] & 0xffffffu);
+        draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x2, y2, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), x3, y3, int(packet_[11] & 0xffu), int((packet_[11] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth, packet_[0] & 0xffffffu, packet_[6] & 0xffffffu, packet_[9] & 0xffffffu);
     } else if (op == 0x20 && packet_.size() >= 4) {
         int x0, y0, x1, y1, x2, y2;
         coord(packet_[1], x0, y0); coord(packet_[2], x1, y1); coord(packet_[3], x2, y2);

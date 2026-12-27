@@ -26,6 +26,10 @@ private:
     void put_pixel(int x, int y, uint16_t color);
     void finish_packet();
     void draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);
+    void draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint32_t c0, uint32_t c1, uint32_t c2);
+    void draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1, int u1, int v1,
+                                int x2, int y2, int u2, int v2, uint16_t clut, int depth,
+                                uint32_t c0, uint32_t c1, uint32_t c2);
     void draw_rect(int x, int y, int width, int height, uint16_t color);
     uint16_t sample_texture(int u, int v, uint16_t clut, int depth) const;
     uint16_t blend_pixel(uint16_t source, uint16_t destination) const;
