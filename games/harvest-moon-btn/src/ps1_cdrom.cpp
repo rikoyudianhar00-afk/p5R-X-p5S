@@ -27,7 +27,7 @@ std::string CdRom::normalize_name(const std::string& name) {
 }
 
 bool CdRom::mount(const std::string& image_path, std::string& error) {
-    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0; command_counts_.fill(0); irq_pending_ = false; irq_enable_ = 0; mmio_trace_size_ = 0;
+    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0; command_counts_.fill(0); irq_flags_ = 0; irq_enable_ = 0; mmio_trace_size_ = 0;
     std::ifstream f(image_path, std::ios::binary);
     if (!f) { error = "cannot open CD image: " + image_path; return false; }
     image_ = std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), {});
@@ -136,16 +136,25 @@ void CdRom::mmio_write(uint32_t offset, uint8_t value) {
             default: response_fifo_.push_back(0x01); break;
             }
             params_.clear();
-            irq_pending_ = true;
+            // A normal command response is INT3 (response received).  Error
+            // responses use INT5; both are acknowledged through index 1/3.
+            irq_flags_ = (response_fifo_.empty() ? 0x05u : 0x03u);
         }
         break;
     case 2:
-        // With index 0 this is the parameter/request FIFO used by Setloc/Setmode.
-        if (index_ == 0 || index_ == 2) params_.push_back(value);
+        // Index 0 is the parameter FIFO; index 1 is the interrupt-enable
+        // register (the game's reset handshake writes 07h here).
+        if (index_ == 0) params_.push_back(value);
+        else if (index_ == 1) irq_enable_ = value & 0x1fu;
         break;
     case 3:
-        // Interrupt acknowledge register; do not discard response FIFO data.
-        if (index_ == 1) irq_enable_ = value & 0x1fu;
+        // Index 1 is the interrupt-flag register. Writing one bits
+        // acknowledges those flags; acknowledging response bits also makes
+        // the response FIFO available for the next command.
+        if (index_ == 1) {
+            irq_flags_ &= uint8_t(~value);
+            if (value & 0x07u) response_fifo_.clear();
+        }
         break;
     default: break;
     }
@@ -163,8 +172,10 @@ uint8_t CdRom::mmio_read(uint32_t offset) {
         if (data_available()) result = data_fifo_[data_pos_++];
         break;
     case 3:
-        // Interrupt flag/status register for the selected bank.
-        result = irq_pending_ ? 0x01u : 0x00u;
+        // Index 0/2 read the interrupt-enable mask; index 1/3 read flags.
+        // Upper bits are read as one on real hardware.
+        if (index_ == 0 || index_ == 2) result = uint8_t(0xe0u | irq_enable_);
+        else result = uint8_t(0xe0u | irq_flags_);
         break;
     default: break;
     }

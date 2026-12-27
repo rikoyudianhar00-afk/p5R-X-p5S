@@ -17,8 +17,8 @@ public:
     uint8_t mmio_read(uint32_t offset);
     size_t dma_read(uint8_t* destination, size_t bytes);
     bool data_available() const { return data_pos_ < data_fifo_.size(); }
-    bool irq_pending() const { return irq_pending_; }
-    void ack_irq() { irq_pending_ = false; }
+    bool irq_pending() const { return irq_flags_ != 0; }
+    void ack_irq() { irq_flags_ = 0; }
     bool mounted() const { return !image_.empty(); }
     uint32_t sector_count() const { return sector_count_; }
     uint32_t sector_size() const { return sector_size_; }
@@ -45,7 +45,7 @@ private:
     std::vector<uint8_t> data_fifo_;
     size_t data_pos_ = 0;
     std::array<uint64_t, 256> command_counts_{};
-    bool irq_pending_ = false;
+    uint8_t irq_flags_ = 0;
     uint8_t irq_enable_ = 0;
     std::array<MmioRecord, 64> mmio_trace_{};
     size_t mmio_trace_size_ = 0;
