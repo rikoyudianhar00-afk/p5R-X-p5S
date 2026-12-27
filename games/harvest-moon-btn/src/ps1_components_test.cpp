@@ -31,6 +31,15 @@ int main() {
     gpu.write_gp0(40u | (30u << 16));
     gpu.write_gp0(30u | (40u << 16));
     assert(gpu.pixel(31, 31) != 0);
+    const uint32_t clut_word = 0x001f0000u;
+    gpu.dma_upload(16, 1, 2, 1, &clut_word, 1); // CLUT entry 1 at (17,1)
+    const uint32_t texel_word = 0x00000001u;
+    gpu.dma_upload(0, 0, 1, 1, &texel_word, 1); // 4-bit index 1
+    gpu.write_gp0(0x64000000u);
+    gpu.write_gp0(50u | (50u << 16));
+    gpu.write_gp0(65u << 16); // CLUT x=16, y=1
+    gpu.write_gp0(1u | (1u << 16));
+    assert(gpu.pixel(50, 50) == 31);
 
     Spu spu;
     const uint8_t sample[] = {127, 127, 127, 127};

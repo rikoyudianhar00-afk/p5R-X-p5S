@@ -20,6 +20,11 @@ void Gpu::reset() {
     command_count_ = 0;
     packet_.clear();
     packet_expected_ = 0;
+    draw_mode_ = 0;
+    texture_window_x_ = texture_window_y_ = texture_window_mask_x_ = texture_window_mask_y_ = 0;
+    draw_area_x0_ = draw_area_y0_ = 0;
+    draw_area_x1_ = kWidth - 1; draw_area_y1_ = kHeight - 1;
+    draw_offset_x_ = draw_offset_y_ = 0;
 }
 
 void Gpu::put_pixel(int x, int y, uint16_t color) {
@@ -37,9 +42,46 @@ void Gpu::fill_rect(int x, int y, int width, int height, uint32_t rgb24) {
 }
 
 void Gpu::draw_rect(int x, int y, int width, int height, uint16_t color) {
-    for (int yy = std::max(0, y); yy < std::min(kHeight, y + height); ++yy)
-        for (int xx = std::max(0, x); xx < std::min(kWidth, x + width); ++xx)
+    for (int yy = std::max({0, y, draw_area_y0_}); yy < std::min({kHeight, y + height, draw_area_y1_ + 1}); ++yy)
+        for (int xx = std::max({0, x, draw_area_x0_}); xx < std::min({kWidth, x + width, draw_area_x1_ + 1}); ++xx)
             put_pixel(xx, yy, color);
+}
+
+uint16_t Gpu::sample_texture(int u, int v, uint16_t clut, int depth) const {
+    const int mask_x = int(texture_window_mask_x_) * 8;
+    const int mask_y = int(texture_window_mask_y_) * 8;
+    if (mask_x) u = (u & ~mask_x) | (int(texture_window_x_) * 8 & mask_x);
+    if (mask_y) v = (v & ~mask_y) | (int(texture_window_y_) * 8 & mask_y);
+    const int page_x = int(draw_mode_ & 0xfu) * 64;
+    const int page_y = int((draw_mode_ >> 4) & 1u) * 256;
+    const int tx = (page_x + u) & (kWidth - 1), ty = (page_y + v) & (kHeight - 1);
+    uint16_t texel = 0;
+    if (depth == 0) {
+        const uint16_t word = vram_[size_t(ty) * kWidth + size_t((tx / 4) & (kWidth - 1))];
+        const uint8_t index = uint8_t((word >> ((tx & 3) * 4)) & 0xfu);
+        const int cx = (clut & 0x3fu) * 16 + index, cy = clut >> 6;
+        texel = vram_[size_t(cy & (kHeight - 1)) * kWidth + size_t(cx & (kWidth - 1))];
+    } else if (depth == 1) {
+        const uint16_t word = vram_[size_t(ty) * kWidth + size_t((tx / 2) & (kWidth - 1))];
+        const uint8_t index = uint8_t((word >> ((tx & 1) * 8)) & 0xffu);
+        const int cx = (clut & 0x3fu) * 16 + index, cy = clut >> 6;
+        texel = vram_[size_t(cy & (kHeight - 1)) * kWidth + size_t(cx & (kWidth - 1))];
+    } else {
+        texel = vram_[size_t(ty) * kWidth + size_t(tx)];
+    }
+    return texel;
+}
+
+uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
+    if ((draw_mode_ & 0x20u) == 0 || (source & 0x8000u) == 0) return uint16_t(source & 0x7fffu);
+    const int mode = int((draw_mode_ >> 5) & 3u);
+    auto c = [](uint16_t x, int shift) { return int((x >> shift) & 31); };
+    int r, g, b;
+    if (mode == 0) { r = (c(source, 0) + c(destination, 0)) / 2; g = (c(source, 5) + c(destination, 5)) / 2; b = (c(source, 10) + c(destination, 10)) / 2; }
+    else if (mode == 1) { r = c(source, 0) + c(destination, 0); g = c(source, 5) + c(destination, 5); b = c(source, 10) + c(destination, 10); }
+    else if (mode == 2) { r = c(destination, 0) - c(source, 0); g = c(destination, 5) - c(source, 5); b = c(destination, 10) - c(source, 10); }
+    else { r = c(destination, 0) + c(source, 0) / 4; g = c(destination, 5) + c(source, 5) / 4; b = c(destination, 10) + c(source, 10) / 4; }
+    return uint16_t(std::clamp(r, 0, 31) | (std::clamp(g, 0, 31) << 5) | (std::clamp(b, 0, 31) << 10));
 }
 
 void Gpu::draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color) {
@@ -74,7 +116,7 @@ void Gpu::write_gp0(uint32_t command) {
     if (packet_.empty()) {
         const uint8_t op = uint8_t(command >> 24);
         packet_expected_ = op == 0x02 ? 3 : op == 0x20 ? 4 : op == 0x28 ? 5 :
-            op == 0x60 ? 3 : op == 0xa0 ? 3 : 1;
+            op == 0x60 ? 3 : op == 0x64 || op == 0x65 || op == 0x66 ? 4 : op == 0xa0 ? 3 : 1;
     }
     packet_.push_back(command);
     if (packet_.size() == 3 && (packet_[0] >> 24) == 0xa0) {
@@ -88,6 +130,20 @@ void Gpu::finish_packet() {
     if (packet_.empty()) return;
     const uint8_t op = uint8_t(packet_[0] >> 24);
     const uint16_t color = rgb24_to_555(packet_[0] & 0x00ffffffu);
+    if (op == 0xe1) draw_mode_ = packet_[0] & 0x00ffffffu;
+    else if (op == 0xe2) {
+        texture_window_mask_x_ = uint8_t(packet_[0] & 0x1fu); texture_window_mask_y_ = uint8_t((packet_[0] >> 5) & 0x1fu);
+        texture_window_x_ = uint8_t((packet_[0] >> 10) & 0x1fu); texture_window_y_ = uint8_t((packet_[0] >> 15) & 0x1fu);
+    } else if (op == 0xe3) {
+        draw_area_x0_ = int(packet_[0] & 0x3ffu); draw_area_y0_ = int((packet_[0] >> 10) & 0x1ffu);
+    } else if (op == 0xe4) {
+        draw_area_x1_ = int(packet_[0] & 0x3ffu); draw_area_y1_ = int((packet_[0] >> 10) & 0x1ffu);
+    } else if (op == 0xe5) {
+        draw_offset_x_ = int(packet_[0] & 0x7ffu); if (draw_offset_x_ & 0x400) draw_offset_x_ -= 0x800;
+        draw_offset_y_ = int((packet_[0] >> 11) & 0x7ffu); if (draw_offset_y_ & 0x400) draw_offset_y_ -= 0x800;
+    } else if (op == 0xe6) {
+        // Set mask bit and force mask bit are tracked by draw_mode_ only in this MVP.
+    }
     auto coord = [](uint32_t word, int& x, int& y) {
         x = int(word & 0x7ffu); if (x & 0x400) x -= 0x800;
         y = int((word >> 16) & 0x7ffu); if (y & 0x400) y -= 0x800;
@@ -98,6 +154,19 @@ void Gpu::finish_packet() {
     } else if (op == 0x60 && packet_.size() == 3) {
         int x, y; coord(packet_[1], x, y);
         draw_rect(x, y, int(packet_[2] & 0x3ffu), int((packet_[2] >> 16) & 0x1ffu), color);
+    } else if ((op == 0x64 || op == 0x65 || op == 0x66) && packet_.size() >= 4) {
+        int x, y; coord(packet_[1], x, y);
+        const int width = int(packet_[3] & 0x3ffu), height = int((packet_[3] >> 16) & 0x1ffu);
+        const int u0 = int(packet_[2] & 0xffu), v0 = int((packet_[2] >> 8) & 0xffu);
+        const uint16_t clut = uint16_t(packet_[2] >> 16);
+        const int depth = op == 0x64 ? 0 : op == 0x65 ? 1 : 2;
+        for (int row = 0; row < height; ++row) for (int col = 0; col < width; ++col) {
+            const uint16_t texel = sample_texture(u0 + col, v0 + row, clut, depth);
+            if ((texel & 0x7fffu) == 0) continue;
+            const int dx = x + col + draw_offset_x_, dy = y + row + draw_offset_y_;
+            if (dx < draw_area_x0_ || dx > draw_area_x1_ || dy < draw_area_y0_ || dy > draw_area_y1_) continue;
+            put_pixel(dx, dy, blend_pixel(texel, pixel(dx, dy)));
+        }
     } else if (op == 0x20 && packet_.size() >= 4) {
         int x0, y0, x1, y1, x2, y2;
         coord(packet_[1], x0, y0); coord(packet_[2], x1, y1); coord(packet_[3], x2, y2);

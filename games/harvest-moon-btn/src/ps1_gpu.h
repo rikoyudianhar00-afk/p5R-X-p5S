@@ -27,11 +27,18 @@ private:
     void finish_packet();
     void draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);
     void draw_rect(int x, int y, int width, int height, uint16_t color);
+    uint16_t sample_texture(int u, int v, uint16_t clut, int depth) const;
+    uint16_t blend_pixel(uint16_t source, uint16_t destination) const;
     std::array<uint16_t, kWidth * kHeight> vram_{};
     uint32_t status_ = 0x1C000000u;
     uint64_t command_count_ = 0;
     std::vector<uint32_t> packet_;
     size_t packet_expected_ = 0;
+    uint32_t draw_mode_ = 0;
+    uint8_t texture_window_x_ = 0, texture_window_y_ = 0;
+    uint8_t texture_window_mask_x_ = 0, texture_window_mask_y_ = 0;
+    int draw_area_x0_ = 0, draw_area_y0_ = 0, draw_area_x1_ = kWidth - 1, draw_area_y1_ = kHeight - 1;
+    int draw_offset_x_ = 0, draw_offset_y_ = 0;
 };
 
 } // namespace btn::ps1
