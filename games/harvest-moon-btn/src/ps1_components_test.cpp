@@ -18,6 +18,19 @@ int main() {
     assert(gpu.pixel(2, 0) == 0x3333 && gpu.pixel(3, 0) == 0x4444);
     gpu.write_gp1(0x00000000);
     assert(gpu.pixel(10, 20) == 0);
+    gpu.write_gp0(0x0200ff00u);
+    gpu.write_gp0(5u | (6u << 16));
+    gpu.write_gp0(3u | (2u << 16));
+    assert(gpu.pixel(5, 6) != 0 && gpu.pixel(7, 7) != 0);
+    gpu.write_gp0(0x600000ffu);
+    gpu.write_gp0(20u | (20u << 16));
+    gpu.write_gp0(2u | (2u << 16));
+    assert(gpu.pixel(20, 20) != 0);
+    gpu.write_gp0(0x2000ffffu);
+    gpu.write_gp0(30u | (30u << 16));
+    gpu.write_gp0(40u | (30u << 16));
+    gpu.write_gp0(30u | (40u << 16));
+    assert(gpu.pixel(31, 31) != 0);
 
     Spu spu;
     const uint8_t sample[] = {127, 127, 127, 127};

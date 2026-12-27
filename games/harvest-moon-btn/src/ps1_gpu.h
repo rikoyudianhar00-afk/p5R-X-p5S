@@ -24,9 +24,14 @@ public:
 
 private:
     void put_pixel(int x, int y, uint16_t color);
+    void finish_packet();
+    void draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);
+    void draw_rect(int x, int y, int width, int height, uint16_t color);
     std::array<uint16_t, kWidth * kHeight> vram_{};
     uint32_t status_ = 0x1C000000u;
     uint64_t command_count_ = 0;
+    std::vector<uint32_t> packet_;
+    size_t packet_expected_ = 0;
 };
 
 } // namespace btn::ps1

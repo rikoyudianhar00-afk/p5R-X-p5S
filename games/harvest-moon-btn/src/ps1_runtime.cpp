@@ -409,7 +409,11 @@ void Runtime::store32(uint32_t a, uint32_t v, std::string& error) {
 void Runtime::store16(uint32_t a, uint16_t v, std::string& error) {
     if (a == 0x1f801070u) { ++stats_.interrupt_mmio; i_stat_ &= v; if (v & 0x0004u) cdrom_.ack_irq(); return; }
     if (a == 0x1f801074u) { ++stats_.interrupt_mmio; i_mask_ = v; return; }
-    if (a == 0x1f801daa) { spu_.write_control(v); return; }
+    if (a == 0x1f801d88u) { spu_.key_on(v); return; }
+    if (a == 0x1f801d8au) { spu_.key_on(uint32_t(v) << 16); return; }
+    if (a == 0x1f801d8cu) { spu_.key_off(v); return; }
+    if (a == 0x1f801d8eu) { spu_.key_off(uint32_t(v) << 16); return; }
+    if (a == 0x1f801daau) { spu_.write_control(v); return; }
     if (a >= 0x1f801c00u && a < 0x1f801d80u && (a & 1) == 0) {
         int voice = int((a - 0x1f801c00u) / 0x10), off = int((a - 0x1f801c00u) % 0x10);
         if (voice < Spu::kVoiceCount) { spu_.write_voice_register(voice, off, v); return; }

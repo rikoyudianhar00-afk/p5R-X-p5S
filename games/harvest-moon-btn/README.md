@@ -9,8 +9,8 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Metadata executable terdeteksi: text base `0x80010000`, entry `0x80011278`, text `339968` bytes.
 - Decoder MIPS R3000A awal membaca `84992` word dan `120` mnemonic/pola opcode.
 - Emitter menghasilkan `private/btn/gen/btn_recompiled.cpp` dan source tersebut berhasil dikompilasi sebagai object C++.
-- GPU software prototype menyediakan VRAM PS1 `1024x512`, GP0/GP1 reset, flat-fill, dan DMA upload.
-- SPU prototype menyediakan 24 voice register, sample RAM, key-on/key-off, dan mixer PCM dasar.
+- GPU software prototype menyediakan VRAM PS1 `1024x512`, GP0/GP1 reset, parser paket GP0 untuk fill/rectangle/flat triangle/quad, upload image ke VRAM, dan DMA upload.
+- SPU prototype menyediakan 24 voice register, sample RAM, key-on/key-off, dan mixer PCM dasar; MMIO runtime kini meneruskan register key-on/key-off 24 voice.
 - Unit test GPU/SPU berhasil dijalankan di host Linux.
 - Runtime MIPS R3000A awal dapat memuat PS-X EXE, memetakan RAM PS1 2 MiB, menjalankan subset instruksi dengan branch-delay dasar, dan menghubungkan MMIO GP0/GP1 GPU serta register dasar SPU.
 - Coverage diperluas dengan REGIMM, branch-likely, COP0 dasar, LWL/LWR/SWL/SWR, syscall shim, serta BIOS vector dispatcher A0/B0/C0 termasuk alias KSEG0.
@@ -33,6 +33,7 @@ Prototipe native recompilation untuk dump legal Harvest Moon: Back to Nature ver
 - Trace MMIO 10.000.000 dan 100.000.000 instruksi menunjukkan executable membaca register flag CD-ROM offset `0x3` pada index 1 (hasil `0xE0` tanpa IRQ), lalu menulis request `0` pada index 0; belum ada enable mask, command, atau DMA. Pemetaan register kini mengikuti PSXSPX (parameter FIFO index 0, enable index 1/offset 2, flag/ack index 1/offset 3) dan ring trace MMIO tersedia untuk investigasi reset driver berikutnya.
 - Unit test CD-ROM/ISO9660 dan runtime MIPS kembali lulus setelah handshake diperbaiki; executable asli masih belum mencapai write command `Setloc (0x02)`/`ReadN (0x06)` pada trace 100.000.000 instruksi.
 - Smoke test runtime sintetis berhasil memverifikasi alur PS-X EXE → MIPS → GPU.
+- Test komponen GPU/SPU, runtime MIPS, dan CD-ROM semuanya lulus setelah perluasan GP0 dan MMIO SPU.
 
 ## Menjalankan pipeline
 
