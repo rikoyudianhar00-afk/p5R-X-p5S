@@ -9,6 +9,7 @@ namespace btn::ps1 {
 
 class CdRom {
 public:
+    struct MmioRecord { bool write = false; uint8_t offset = 0; uint8_t value = 0; };
     bool mount(const std::string& image_path, std::string& error);
     bool read_sector(uint32_t lba, std::vector<uint8_t>& user_data, std::string& error) const;
     bool read_file(const std::string& path, std::vector<uint8_t>& data, std::string& error) const;
@@ -22,6 +23,8 @@ public:
     uint32_t sector_count() const { return sector_count_; }
     uint32_t sector_size() const { return sector_size_; }
     const std::array<uint64_t, 256>& command_counts() const { return command_counts_; }
+    const std::array<MmioRecord, 64>& mmio_trace() const { return mmio_trace_; }
+    size_t mmio_trace_size() const { return mmio_trace_size_; }
 
 private:
     struct Extent { uint32_t lba = 0; uint32_t size = 0; };
@@ -43,6 +46,9 @@ private:
     size_t data_pos_ = 0;
     std::array<uint64_t, 256> command_counts_{};
     bool irq_pending_ = false;
+    uint8_t irq_enable_ = 0;
+    std::array<MmioRecord, 64> mmio_trace_{};
+    size_t mmio_trace_size_ = 0;
 };
 
 } // namespace btn::ps1

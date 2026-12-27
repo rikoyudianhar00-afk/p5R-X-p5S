@@ -27,7 +27,7 @@ std::string CdRom::normalize_name(const std::string& name) {
 }
 
 bool CdRom::mount(const std::string& image_path, std::string& error) {
-    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0; command_counts_.fill(0); irq_pending_ = false;
+    image_.clear(); root_ = {}; sector_count_ = 0; params_.clear(); response_fifo_.clear(); data_fifo_.clear(); data_pos_ = 0; command_counts_.fill(0); irq_pending_ = false; irq_enable_ = 0; mmio_trace_size_ = 0;
     std::ifstream f(image_path, std::ios::binary);
     if (!f) { error = "cannot open CD image: " + image_path; return false; }
     image_ = std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), {});
@@ -110,6 +110,7 @@ bool CdRom::read_file(const std::string& path, std::vector<uint8_t>& data, std::
 }
 
 void CdRom::mmio_write(uint32_t offset, uint8_t value) {
+    if (mmio_trace_size_ < mmio_trace_.size()) mmio_trace_[mmio_trace_size_++] = {true, uint8_t(offset & 3u), value};
     switch (offset & 3u) {
     case 0: index_ = value & 3u; break;
     case 1:
@@ -143,23 +144,32 @@ void CdRom::mmio_write(uint32_t offset, uint8_t value) {
         if (index_ == 0 || index_ == 2) params_.push_back(value);
         break;
     case 3:
-        response_fifo_.clear();
+        // Interrupt acknowledge register; do not discard response FIFO data.
+        if (index_ == 1) irq_enable_ = value & 0x1fu;
         break;
     default: break;
     }
 }
 
 uint8_t CdRom::mmio_read(uint32_t offset) {
+    const uint8_t op = uint8_t(offset & 3u);
+    uint8_t result = 0;
     switch (offset & 3u) {
-    case 0: return uint8_t((index_ & 3u) | (response_fifo_.empty() ? 0 : 0x20) | (data_available() ? 0x40 : 0));
+    case 0: result = uint8_t((index_ & 3u) | (response_fifo_.empty() ? 0 : 0x20) | (data_available() ? 0x40 : 0)); break;
     case 1:
-        if (response_fifo_.empty()) return 0;
-        { const uint8_t v=response_fifo_.front(); response_fifo_.erase(response_fifo_.begin()); return v; }
+        if (!response_fifo_.empty()) { result = response_fifo_.front(); response_fifo_.erase(response_fifo_.begin()); }
+        break;
     case 2:
-        if (!data_available()) return 0;
-        return data_fifo_[data_pos_++];
-    default: return 0;
+        if (data_available()) result = data_fifo_[data_pos_++];
+        break;
+    case 3:
+        // Interrupt flag/status register for the selected bank.
+        result = irq_pending_ ? 0x01u : 0x00u;
+        break;
+    default: break;
     }
+    if (mmio_trace_size_ < mmio_trace_.size()) mmio_trace_[mmio_trace_size_++] = {false, op, result};
+    return result;
 }
 
 size_t CdRom::dma_read(uint8_t* destination, size_t bytes) {
