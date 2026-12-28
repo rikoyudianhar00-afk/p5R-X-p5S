@@ -89,6 +89,19 @@ int main() {
     assert((abr2 & 31u) == 0u && ((abr2 >> 10) & 31u) == 31u);
     const uint16_t abr3 = draw_semitransparent(3);
     assert((abr3 & 31u) >= 6u && ((abr3 >> 10) & 31u) == 31u);
+    gpu.fill_rect(420, 400, 12, 12, 0x0000ff); // blue destination for non-textured ABE
+    gpu.write_gp0(0xe1000100u); // 15-bit texture page, ABR mode 0
+    gpu.write_gp0(0x220000ffu); // flat red, semi-transparent triangle
+    gpu.write_gp0(420u | (400u << 16)); gpu.write_gp0(431u | (400u << 16)); gpu.write_gp0(420u | (411u << 16));
+    const uint16_t flat_abe = gpu.pixel(421, 401);
+    assert((flat_abe & 31u) >= 14u && ((flat_abe >> 10) & 31u) >= 14u);
+    gpu.fill_rect(440, 400, 12, 12, 0x0000ff);
+    gpu.write_gp0(0x320000ffu); // Gouraud red vertices, semi-transparent
+    gpu.write_gp0(440u | (400u << 16)); gpu.write_gp0(0x000000ffu);
+    gpu.write_gp0(451u | (400u << 16)); gpu.write_gp0(0x000000ffu);
+    gpu.write_gp0(440u | (411u << 16));
+    const uint16_t gouraud_abe = gpu.pixel(441, 401);
+    assert((gouraud_abe & 31u) >= 14u && ((gouraud_abe >> 10) & 31u) >= 14u);
 
     Spu spu;
     const uint8_t sample[] = {127, 127, 127, 127};

@@ -115,12 +115,12 @@ uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
     return uint16_t(std::clamp(r, 0, 31) | (std::clamp(g, 0, 31) << 5) | (std::clamp(b, 0, 31) << 10) | (source & 0x8000u));
 }
 
-uint32_t Gpu::blend_rgb(uint32_t source_rgb, uint16_t source_flags, uint16_t destination) const {
+uint32_t Gpu::blend_rgb(uint32_t source_rgb, uint16_t source_flags, uint16_t destination, bool force_abe) const {
     const int sr = int(source_rgb & 0xffu), sg = int((source_rgb >> 8) & 0xffu), sb = int((source_rgb >> 16) & 0xffu);
     const int dr = ((destination >> 0) & 31) * 255 / 31;
     const int dg = ((destination >> 5) & 31) * 255 / 31;
     const int db = ((destination >> 10) & 31) * 255 / 31;
-    if ((source_flags & 0x8000u) == 0)
+    if (!force_abe && (source_flags & 0x8000u) == 0)
         return source_rgb | (uint32_t(source_flags & 0x8000u) << 9);
     const int mode = int((draw_mode_ >> 5) & 3u);
     int r, g, b;
@@ -133,7 +133,7 @@ uint32_t Gpu::blend_rgb(uint32_t source_rgb, uint16_t source_flags, uint16_t des
 }
 
 void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
-                                 uint32_t c0, uint32_t c1, uint32_t c2) {
+                                 uint32_t c0, uint32_t c1, uint32_t c2, bool semi_transparent) {
     const int min_x = std::max({0, draw_area_x0_, std::min({x0, x1, x2})});
     const int max_x = std::min({kWidth - 1, draw_area_x1_, std::max({x0, x1, x2})});
     const int min_y = std::max({0, draw_area_y0_, std::min({y0, y1, y2})});
@@ -147,7 +147,13 @@ void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
         const int e1 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
         if (!((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) || (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0))) continue;
         auto interp = [&](int shift) { return std::clamp((e0 * channel(c0, shift) + e1 * channel(c1, shift) + e2 * channel(c2, shift)) / area, 0, 255); };
-        put_draw_pixel_rgb(x, y, interp(0), interp(8), interp(16));
+        const int r = interp(0), g = interp(8), b = interp(16);
+        if (semi_transparent) {
+            const uint32_t blended = blend_rgb(uint32_t(r) | (uint32_t(g) << 8) | (uint32_t(b) << 16), 0, pixel(x, y), true);
+            put_draw_pixel_rgb(x, y, int(blended & 0xffu), int((blended >> 8) & 0xffu), int((blended >> 16) & 0xffu), uint16_t(blended >> 9));
+        } else {
+            put_draw_pixel_rgb(x, y, r, g, b);
+        }
     }
 }
 
@@ -223,7 +229,7 @@ void Gpu::draw_textured_triangle_perspective(const PerspectiveVertex& a, const P
     }
 }
 
-void Gpu::draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color) {
+void Gpu::draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint32_t color, bool semi_transparent) {
     const int min_x = std::max(0, std::min({x0, x1, x2}));
     const int max_x = std::min(kWidth - 1, std::max({x0, x1, x2}));
     const int min_y = std::max(0, std::min({y0, y1, y2}));
@@ -235,7 +241,15 @@ void Gpu::draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t
         const int w1 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
         const int w2 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
         if ((area > 0 && w0 >= 0 && w1 >= 0 && w2 >= 0) ||
-            (area < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0)) put_draw_pixel(x, y, color);
+            (area < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0)) {
+            const int r = int(color & 0xffu), g = int((color >> 8) & 0xffu), b = int((color >> 16) & 0xffu);
+            if (semi_transparent) {
+                const uint32_t blended = blend_rgb(color & 0xffffffu, 0, pixel(x, y), true);
+                put_draw_pixel_rgb(x, y, int(blended & 0xffu), int((blended >> 8) & 0xffu), int((blended >> 16) & 0xffu), uint16_t(blended >> 9));
+            } else {
+                put_draw_pixel_rgb(x, y, r, g, b);
+            }
+        }
     }
 }
 
@@ -254,9 +268,9 @@ void Gpu::write_gp0(uint32_t command) {
     ++command_count_;
     if (packet_.empty()) {
         const uint8_t op = uint8_t(command >> 24);
-        packet_expected_ = op == 0x02 ? 3 : op == 0x20 ? 4 : op == 0x28 ? 5 :
+        packet_expected_ = op == 0x02 ? 3 : op == 0x20 || op == 0x22 ? 4 : op == 0x28 || op == 0x2a ? 5 :
             op == 0x24 || op == 0x25 || op == 0x26 ? 7 : op == 0x2c || op == 0x2d || op == 0x2e ? 9 :
-            op == 0x30 ? 6 : op == 0x34 || op == 0x35 || op == 0x36 ? 9 : op == 0x38 ? 8 : op == 0x3c || op == 0x3d || op == 0x3e ? 12 :
+            op == 0x30 || op == 0x32 ? 6 : op == 0x34 || op == 0x35 || op == 0x36 || op == 0x37 ? 9 : op == 0x38 || op == 0x3a ? 8 : op == 0x3c || op == 0x3d || op == 0x3e || op == 0x3f ? 12 :
             op == 0x60 ? 3 : op == 0x64 || op == 0x65 || op == 0x66 ? 4 : op == 0xa0 ? 3 : 1;
     }
     packet_.push_back(command);
@@ -330,31 +344,31 @@ void Gpu::finish_packet() {
         const int depth = op - 0x2c; const uint16_t clut = uint16_t(packet_[2] >> 16);
         draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x1, y1, int(packet_[4] & 0xffu), int((packet_[4] >> 8) & 0xffu), x2, y2, int(packet_[6] & 0xffu), int((packet_[6] >> 8) & 0xffu), clut, depth, color, color, color);
         draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x2, y2, int(packet_[6] & 0xffu), int((packet_[6] >> 8) & 0xffu), x3, y3, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), clut, depth, color, color, color);
-    } else if (op == 0x30 && packet_.size() >= 6) {
+    } else if ((op == 0x30 || op == 0x32) && packet_.size() >= 6) {
         int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2);
-        draw_gouraud_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, packet_[2] & 0xffffffu, packet_[4] & 0xffffffu);
-    } else if (op == 0x38 && packet_.size() >= 8) {
+        draw_gouraud_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, packet_[2] & 0xffffffu, packet_[4] & 0xffffffu, op == 0x32);
+    } else if ((op == 0x38 || op == 0x3a) && packet_.size() >= 8) {
         int x0, y0, x1, y1, x2, y2, x3, y3; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2); coord(packet_[7], x3, y3);
-        draw_gouraud_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, packet_[2] & 0xffffffu, packet_[4] & 0xffffffu);
-        draw_gouraud_triangle(x0, y0, x2, y2, x3, y3, packet_[0] & 0xffffffu, packet_[4] & 0xffffffu, packet_[6] & 0xffffffu);
-    } else if ((op == 0x34 || op == 0x35 || op == 0x36) && packet_.size() >= 9) {
+        draw_gouraud_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, packet_[2] & 0xffffffu, packet_[4] & 0xffffffu, op == 0x3a);
+        draw_gouraud_triangle(x0, y0, x2, y2, x3, y3, packet_[0] & 0xffffffu, packet_[4] & 0xffffffu, packet_[6] & 0xffffffu, op == 0x3a);
+    } else if ((op == 0x34 || op == 0x35 || op == 0x36 || op == 0x37) && packet_.size() >= 9) {
         int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[4], x1, y1); coord(packet_[7], x2, y2);
         const int depth = op - 0x34;
         draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x1, y1, int(packet_[5] & 0xffu), int((packet_[5] >> 8) & 0xffu), x2, y2, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth, packet_[0] & 0xffffffu, packet_[3] & 0xffffffu, packet_[6] & 0xffffffu);
-    } else if ((op == 0x3c || op == 0x3d || op == 0x3e) && packet_.size() >= 12) {
+    } else if ((op == 0x3c || op == 0x3d || op == 0x3e || op == 0x3f) && packet_.size() >= 12) {
         const int depth = op - 0x3c; int x0, y0, x1, y1, x2, y2, x3, y3;
         coord(packet_[1], x0, y0); coord(packet_[4], x1, y1); coord(packet_[7], x2, y2); coord(packet_[10], x3, y3);
         draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x1, y1, int(packet_[5] & 0xffu), int((packet_[5] >> 8) & 0xffu), x2, y2, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth, packet_[0] & 0xffffffu, packet_[3] & 0xffffffu, packet_[6] & 0xffffffu);
         draw_textured_triangle(x0, y0, int(packet_[2] & 0xffu), int((packet_[2] >> 8) & 0xffu), x2, y2, int(packet_[8] & 0xffu), int((packet_[8] >> 8) & 0xffu), x3, y3, int(packet_[11] & 0xffu), int((packet_[11] >> 8) & 0xffu), uint16_t(packet_[2] >> 16), depth, packet_[0] & 0xffffffu, packet_[6] & 0xffffffu, packet_[9] & 0xffffffu);
-    } else if (op == 0x20 && packet_.size() >= 4) {
+    } else if ((op == 0x20 || op == 0x22) && packet_.size() >= 4) {
         int x0, y0, x1, y1, x2, y2;
         coord(packet_[1], x0, y0); coord(packet_[2], x1, y1); coord(packet_[3], x2, y2);
-        draw_triangle(x0, y0, x1, y1, x2, y2, color);
-    } else if (op == 0x28 && packet_.size() >= 5) {
+        draw_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, op == 0x22);
+    } else if ((op == 0x28 || op == 0x2a) && packet_.size() >= 5) {
         int x0, y0, x1, y1, x2, y2, x3, y3;
         coord(packet_[1], x0, y0); coord(packet_[2], x1, y1); coord(packet_[3], x2, y2); coord(packet_[4], x3, y3);
-        draw_triangle(x0, y0, x1, y1, x2, y2, color);
-        draw_triangle(x0, y0, x2, y2, x3, y3, color);
+        draw_triangle(x0, y0, x1, y1, x2, y2, packet_[0] & 0xffffffu, op == 0x2a);
+        draw_triangle(x0, y0, x2, y2, x3, y3, packet_[0] & 0xffffffu, op == 0x2a);
     } else if (op == 0xa0 && packet_.size() >= 3) {
         int x, y; coord(packet_[1], x, y);
         const int width = int(packet_[2] & 0x3ffu), height = int((packet_[2] >> 16) & 0x1ffu);
