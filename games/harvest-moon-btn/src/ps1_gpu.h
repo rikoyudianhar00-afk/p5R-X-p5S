@@ -28,6 +28,7 @@ public:
 private:
     void put_pixel(int x, int y, uint16_t color);
     void put_draw_pixel(int x, int y, uint16_t color, bool apply_mask = true);
+    void put_draw_pixel_rgb(int x, int y, int r, int g, int b, uint16_t flag = 0, bool apply_mask = true);
     uint16_t dither_color(int x, int y, uint16_t color) const;
     void finish_packet();
     void draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);

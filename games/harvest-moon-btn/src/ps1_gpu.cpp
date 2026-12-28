@@ -46,13 +46,21 @@ uint16_t Gpu::dither_color(int x, int y, uint16_t color) const {
     return uint16_t(q((color >> 0) & 31) | (q((color >> 5) & 31) << 5) | (q((color >> 10) & 31) << 10) | (color & 0x8000u));
 }
 
-void Gpu::put_draw_pixel(int x, int y, uint16_t color, bool apply_mask) {
+void Gpu::put_draw_pixel_rgb(int x, int y, int r, int g, int b, uint16_t flag, bool apply_mask) {
     if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return;
     const uint16_t old = pixel(x, y);
     if (apply_mask && mask_check_ && (old & 0x8000u)) return;
-    uint16_t out = dither_color(x, y, color);
-    out = uint16_t((out & 0x7fffu) | (apply_mask && mask_set_ ? 0x8000u : (out & 0x8000u)));
+    static constexpr int matrix[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
+    const int d = (draw_mode_ & 0x200u) ? matrix[y & 3][x & 3] : 0;
+    auto q = [d](int value) { return std::clamp(value + d, 0, 255) >> 3; };
+    const uint16_t out = uint16_t(q(r) | (q(g) << 5) | (q(b) << 10) |
+        (apply_mask && mask_set_ ? 0x8000u : (flag & 0x8000u)));
     put_pixel(x, y, out);
+}
+
+void Gpu::put_draw_pixel(int x, int y, uint16_t color, bool apply_mask) {
+    put_draw_pixel_rgb(x, y, ((color & 31) * 255) / 31, (((color >> 5) & 31) * 255) / 31,
+                       (((color >> 10) & 31) * 255) / 31, color & 0x8000u, apply_mask);
 }
 
 uint16_t Gpu::pixel(int x, int y) const {
@@ -122,8 +130,7 @@ void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
         const int e1 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
         if (!((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) || (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0))) continue;
         auto interp = [&](int shift) { return std::clamp((e0 * channel(c0, shift) + e1 * channel(c1, shift) + e2 * channel(c2, shift)) / area, 0, 255); };
-        const uint16_t color = rgb24_to_555(uint32_t(interp(0)) | (uint32_t(interp(8)) << 8) | (uint32_t(interp(16)) << 16));
-        put_draw_pixel(x, y, color);
+        put_draw_pixel_rgb(x, y, interp(0), interp(8), interp(16));
     }
 }
 
@@ -148,11 +155,15 @@ void Gpu::draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1,
         const int r = std::clamp((e0 * channel(c0, 0) + e1 * channel(c1, 0) + e2 * channel(c2, 0)) / area, 0, 255);
         const int g = std::clamp((e0 * channel(c0, 8) + e1 * channel(c1, 8) + e2 * channel(c2, 8)) / area, 0, 255);
         const int b = std::clamp((e0 * channel(c0, 16) + e1 * channel(c1, 16) + e2 * channel(c2, 16)) / area, 0, 255);
-        const int tr = std::clamp(((texel >> 0) & 31) * r / 128, 0, 31);
-        const int tg = std::clamp(((texel >> 5) & 31) * g / 128, 0, 31);
-        const int tb = std::clamp(((texel >> 10) & 31) * b / 128, 0, 31);
-        texel = uint16_t(tr | (tg << 5) | (tb << 10) | (texel & 0x8000u));
-        put_draw_pixel(x, y, blend_pixel(texel, pixel(x, y)));
+        const int tr = std::clamp((((texel >> 0) & 31) * 255 / 31) * r / 128, 0, 255);
+        const int tg = std::clamp((((texel >> 5) & 31) * 255 / 31) * g / 128, 0, 255);
+        const int tb = std::clamp((((texel >> 10) & 31) * 255 / 31) * b / 128, 0, 255);
+        if ((draw_mode_ & 0x20u) && (texel & 0x8000u)) {
+            const uint16_t modulated = rgb24_to_555(uint32_t(tr) << 16 | uint32_t(tg) << 8 | uint32_t(tb)) | (texel & 0x8000u);
+            put_draw_pixel(x, y, blend_pixel(modulated, pixel(x, y)));
+        } else {
+            put_draw_pixel_rgb(x, y, tr, tg, tb, texel & 0x8000u);
+        }
     }
 }
 
@@ -183,11 +194,15 @@ void Gpu::draw_textured_triangle_perspective(const PerspectiveVertex& a, const P
         const float r = std::clamp((p0 * ch(a.color, 0) * rw0 + p1 * ch(b.color, 0) * rw1 + p2 * ch(c.color, 0) * rw2) / invw, 0.0f, 255.0f);
         const float g = std::clamp((p0 * ch(a.color, 8) * rw0 + p1 * ch(b.color, 8) * rw1 + p2 * ch(c.color, 8) * rw2) / invw, 0.0f, 255.0f);
         const float bl = std::clamp((p0 * ch(a.color, 16) * rw0 + p1 * ch(b.color, 16) * rw1 + p2 * ch(c.color, 16) * rw2) / invw, 0.0f, 255.0f);
-        const int tr = std::clamp(((texel >> 0) & 31) * int(r) / 128, 0, 31);
-        const int tg = std::clamp(((texel >> 5) & 31) * int(g) / 128, 0, 31);
-        const int tb = std::clamp(((texel >> 10) & 31) * int(bl) / 128, 0, 31);
-        texel = uint16_t(tr | (tg << 5) | (tb << 10) | (texel & 0x8000u));
-        put_draw_pixel(x, y, blend_pixel(texel, pixel(x, y)));
+        const int tr = std::clamp((((texel >> 0) & 31) * 255 / 31) * int(r) / 128, 0, 255);
+        const int tg = std::clamp((((texel >> 5) & 31) * 255 / 31) * int(g) / 128, 0, 255);
+        const int tb = std::clamp((((texel >> 10) & 31) * 255 / 31) * int(bl) / 128, 0, 255);
+        if ((draw_mode_ & 0x20u) && (texel & 0x8000u)) {
+            const uint16_t modulated = rgb24_to_555(uint32_t(tr) << 16 | uint32_t(tg) << 8 | uint32_t(tb)) | (texel & 0x8000u);
+            put_draw_pixel(x, y, blend_pixel(modulated, pixel(x, y)));
+        } else {
+            put_draw_pixel_rgb(x, y, tr, tg, tb, texel & 0x8000u);
+        }
     }
 }
 
