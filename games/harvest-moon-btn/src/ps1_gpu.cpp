@@ -26,6 +26,8 @@ void Gpu::reset() {
     draw_area_x0_ = draw_area_y0_ = 0;
     draw_area_x1_ = kWidth - 1; draw_area_y1_ = kHeight - 1;
     draw_offset_x_ = draw_offset_y_ = 0;
+    mask_set_ = false;
+    mask_check_ = false;
 }
 
 void Gpu::put_pixel(int x, int y, uint16_t color) {
@@ -37,11 +39,21 @@ uint16_t Gpu::dither_color(int x, int y, uint16_t color) const {
     if ((draw_mode_ & 0x200u) == 0) return color;
     static constexpr int matrix[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
     const int d = matrix[y & 3][x & 3];
-    auto q = [d](int v) { return std::clamp(v + d, 0, 31); };
+    // The GPU dithers 24-bit intermediate values, then truncates to 5 bits.
+    // Re-expand a 5-bit source to the center of its 8-bit bucket before the
+    // matrix offset; this avoids the overly strong 5-bit-domain dithering.
+    auto q = [d](int v) { return std::clamp(((v << 3) | (v >> 2)) + d, 0, 255) >> 3; };
     return uint16_t(q((color >> 0) & 31) | (q((color >> 5) & 31) << 5) | (q((color >> 10) & 31) << 10) | (color & 0x8000u));
 }
 
-void Gpu::put_draw_pixel(int x, int y, uint16_t color) { put_pixel(x, y, dither_color(x, y, color)); }
+void Gpu::put_draw_pixel(int x, int y, uint16_t color, bool apply_mask) {
+    if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return;
+    const uint16_t old = pixel(x, y);
+    if (apply_mask && mask_check_ && (old & 0x8000u)) return;
+    uint16_t out = dither_color(x, y, color);
+    out = uint16_t((out & 0x7fffu) | (apply_mask && mask_set_ ? 0x8000u : (out & 0x8000u)));
+    put_pixel(x, y, out);
+}
 
 uint16_t Gpu::pixel(int x, int y) const {
     if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return 0;
@@ -49,13 +61,13 @@ uint16_t Gpu::pixel(int x, int y) const {
 }
 
 void Gpu::fill_rect(int x, int y, int width, int height, uint32_t rgb24) {
-    draw_rect(x, y, width, height, rgb24_to_555(rgb24));
+    draw_rect(x, y, width, height, rgb24_to_555(rgb24), false);
 }
 
-void Gpu::draw_rect(int x, int y, int width, int height, uint16_t color) {
+void Gpu::draw_rect(int x, int y, int width, int height, uint16_t color, bool apply_mask) {
     for (int yy = std::max({0, y, draw_area_y0_}); yy < std::min({kHeight, y + height, draw_area_y1_ + 1}); ++yy)
         for (int xx = std::max({0, x, draw_area_x0_}); xx < std::min({kWidth, x + width, draw_area_x1_ + 1}); ++xx)
-            put_draw_pixel(xx, yy, color);
+            put_draw_pixel(xx, yy, color, apply_mask);
 }
 
 uint16_t Gpu::sample_texture(int u, int v, uint16_t clut, int depth) const {
@@ -84,7 +96,7 @@ uint16_t Gpu::sample_texture(int u, int v, uint16_t clut, int depth) const {
 }
 
 uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
-    if ((draw_mode_ & 0x20u) == 0 || (source & 0x8000u) == 0) return uint16_t(source & 0x7fffu);
+    if ((draw_mode_ & 0x20u) == 0 || (source & 0x8000u) == 0) return source;
     const int mode = int((draw_mode_ >> 5) & 3u);
     auto c = [](uint16_t x, int shift) { return int((x >> shift) & 31); };
     int r, g, b;
@@ -92,7 +104,7 @@ uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
     else if (mode == 1) { r = c(source, 0) + c(destination, 0); g = c(source, 5) + c(destination, 5); b = c(source, 10) + c(destination, 10); }
     else if (mode == 2) { r = c(destination, 0) - c(source, 0); g = c(destination, 5) - c(source, 5); b = c(destination, 10) - c(source, 10); }
     else { r = c(destination, 0) + c(source, 0) / 4; g = c(destination, 5) + c(source, 5) / 4; b = c(destination, 10) + c(source, 10) / 4; }
-    return uint16_t(std::clamp(r, 0, 31) | (std::clamp(g, 0, 31) << 5) | (std::clamp(b, 0, 31) << 10));
+    return uint16_t(std::clamp(r, 0, 31) | (std::clamp(g, 0, 31) << 5) | (std::clamp(b, 0, 31) << 10) | (source & 0x8000u));
 }
 
 void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
@@ -136,7 +148,9 @@ void Gpu::draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1,
         const int r = std::clamp((e0 * channel(c0, 0) + e1 * channel(c1, 0) + e2 * channel(c2, 0)) / area, 0, 255);
         const int g = std::clamp((e0 * channel(c0, 8) + e1 * channel(c1, 8) + e2 * channel(c2, 8)) / area, 0, 255);
         const int b = std::clamp((e0 * channel(c0, 16) + e1 * channel(c1, 16) + e2 * channel(c2, 16)) / area, 0, 255);
-        const int tr = ((texel >> 0) & 31) * r / 255, tg = ((texel >> 5) & 31) * g / 255, tb = ((texel >> 10) & 31) * b / 255;
+        const int tr = std::clamp(((texel >> 0) & 31) * r / 128, 0, 31);
+        const int tg = std::clamp(((texel >> 5) & 31) * g / 128, 0, 31);
+        const int tb = std::clamp(((texel >> 10) & 31) * b / 128, 0, 31);
         texel = uint16_t(tr | (tg << 5) | (tb << 10) | (texel & 0x8000u));
         put_draw_pixel(x, y, blend_pixel(texel, pixel(x, y)));
     }
@@ -169,7 +183,10 @@ void Gpu::draw_textured_triangle_perspective(const PerspectiveVertex& a, const P
         const float r = std::clamp((p0 * ch(a.color, 0) * rw0 + p1 * ch(b.color, 0) * rw1 + p2 * ch(c.color, 0) * rw2) / invw, 0.0f, 255.0f);
         const float g = std::clamp((p0 * ch(a.color, 8) * rw0 + p1 * ch(b.color, 8) * rw1 + p2 * ch(c.color, 8) * rw2) / invw, 0.0f, 255.0f);
         const float bl = std::clamp((p0 * ch(a.color, 16) * rw0 + p1 * ch(b.color, 16) * rw1 + p2 * ch(c.color, 16) * rw2) / invw, 0.0f, 255.0f);
-        texel = uint16_t((((texel >> 0) & 31) * int(r) / 255) | ((((texel >> 5) & 31) * int(g) / 255) << 5) | ((((texel >> 10) & 31) * int(bl) / 255) << 10) | (texel & 0x8000u));
+        const int tr = std::clamp(((texel >> 0) & 31) * int(r) / 128, 0, 31);
+        const int tg = std::clamp(((texel >> 5) & 31) * int(g) / 128, 0, 31);
+        const int tb = std::clamp(((texel >> 10) & 31) * int(bl) / 128, 0, 31);
+        texel = uint16_t(tr | (tg << 5) | (tb << 10) | (texel & 0x8000u));
         put_draw_pixel(x, y, blend_pixel(texel, pixel(x, y)));
     }
 }
@@ -234,7 +251,8 @@ void Gpu::finish_packet() {
         draw_offset_x_ = int(packet_[0] & 0x7ffu); if (draw_offset_x_ & 0x400) draw_offset_x_ -= 0x800;
         draw_offset_y_ = int((packet_[0] >> 11) & 0x7ffu); if (draw_offset_y_ & 0x400) draw_offset_y_ -= 0x800;
     } else if (op == 0xe6) {
-        // Set mask bit and force mask bit are tracked by draw_mode_ only in this MVP.
+        mask_set_ = (packet_[0] & 1u) != 0;
+        mask_check_ = (packet_[0] & 2u) != 0;
     }
     auto coord = [](uint32_t word, int& x, int& y) {
         x = int(word & 0x7ffu); if (x & 0x400) x -= 0x800;
@@ -242,7 +260,7 @@ void Gpu::finish_packet() {
     };
     if (op == 0x02 && packet_.size() == 3) {
         int x, y; coord(packet_[1], x, y);
-        draw_rect(x, y, int(packet_[2] & 0x3ffu), int((packet_[2] >> 16) & 0x1ffu), color);
+        draw_rect(x, y, int(packet_[2] & 0x3ffu), int((packet_[2] >> 16) & 0x1ffu), color, false);
     } else if (op == 0x60 && packet_.size() == 3) {
         int x, y; coord(packet_[1], x, y);
         draw_rect(x, y, int(packet_[2] & 0x3ffu), int((packet_[2] >> 16) & 0x1ffu), color);

@@ -53,9 +53,19 @@ int main() {
     gpu.write_gp0(60u | (70u << 16)); gpu.write_gp0(65u << 16);
     assert(gpu.pixel(61, 61) == 31);
     gpu.write_gp0(0xe1000200u); // draw mode: dithering enabled
-    gpu.write_gp0(0x02008080u); gpu.write_gp0(200u | (200u << 16)); gpu.write_gp0(4u | (4u << 16));
+    gpu.write_gp0(0x02007f7fu); gpu.write_gp0(200u | (200u << 16)); gpu.write_gp0(4u | (4u << 16));
     assert(gpu.pixel(200, 200) != gpu.pixel(201, 200));
     gpu.write_gp0(0xe1000000u); // disable dithering without clearing VRAM
+    gpu.write_gp0(0xe6000001u); // set mask bit while drawing
+    gpu.write_gp0(0x60000000u); gpu.write_gp0(300u | (300u << 16)); gpu.write_gp0(1u | (1u << 16));
+    assert((gpu.pixel(300, 300) & 0x8000u) != 0);
+    const uint16_t masked = gpu.pixel(300, 300);
+    gpu.write_gp0(0xe6000002u); // check destination mask before drawing
+    gpu.write_gp0(0x600000ffu); gpu.write_gp0(300u | (300u << 16)); gpu.write_gp0(1u | (1u << 16));
+    assert(gpu.pixel(300, 300) == masked);
+    gpu.write_gp0(0x02000000u); // Fill-VRAM ignores E6 mask check/set
+    gpu.write_gp0(300u | (300u << 16)); gpu.write_gp0(1u | (1u << 16));
+    assert((gpu.pixel(300, 300) & 0x8000u) == 0);
     Gpu::PerspectiveVertex pa{220.f, 220.f, 0.f, 0.f, 1.f, 0xffffffu};
     Gpu::PerspectiveVertex pb{230.f, 220.f, 0.f, 0.f, 2.f, 0xffffffu};
     Gpu::PerspectiveVertex pc{220.f, 230.f, 0.f, 0.f, 1.f, 0xffffffu};

@@ -27,7 +27,7 @@ public:
 
 private:
     void put_pixel(int x, int y, uint16_t color);
-    void put_draw_pixel(int x, int y, uint16_t color);
+    void put_draw_pixel(int x, int y, uint16_t color, bool apply_mask = true);
     uint16_t dither_color(int x, int y, uint16_t color) const;
     void finish_packet();
     void draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);
@@ -35,7 +35,7 @@ private:
     void draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1, int u1, int v1,
                                 int x2, int y2, int u2, int v2, uint16_t clut, int depth,
                                 uint32_t c0, uint32_t c1, uint32_t c2);
-    void draw_rect(int x, int y, int width, int height, uint16_t color);
+    void draw_rect(int x, int y, int width, int height, uint16_t color, bool apply_mask = true);
     uint16_t sample_texture(int u, int v, uint16_t clut, int depth) const;
     uint16_t blend_pixel(uint16_t source, uint16_t destination) const;
     std::array<uint16_t, kWidth * kHeight> vram_{};
@@ -48,6 +48,8 @@ private:
     uint8_t texture_window_mask_x_ = 0, texture_window_mask_y_ = 0;
     int draw_area_x0_ = 0, draw_area_y0_ = 0, draw_area_x1_ = kWidth - 1, draw_area_y1_ = kHeight - 1;
     int draw_offset_x_ = 0, draw_offset_y_ = 0;
+    bool mask_set_ = false;
+    bool mask_check_ = false;
 };
 
 } // namespace btn::ps1
