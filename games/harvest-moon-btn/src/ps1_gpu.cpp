@@ -1,6 +1,7 @@
 #include "ps1_gpu.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace btn::ps1 {
 namespace {
@@ -32,6 +33,16 @@ void Gpu::put_pixel(int x, int y, uint16_t color) {
     vram_[size_t(y) * kWidth + size_t(x)] = color;
 }
 
+uint16_t Gpu::dither_color(int x, int y, uint16_t color) const {
+    if ((draw_mode_ & 0x200u) == 0) return color;
+    static constexpr int matrix[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
+    const int d = matrix[y & 3][x & 3];
+    auto q = [d](int v) { return std::clamp(v + d, 0, 31); };
+    return uint16_t(q((color >> 0) & 31) | (q((color >> 5) & 31) << 5) | (q((color >> 10) & 31) << 10) | (color & 0x8000u));
+}
+
+void Gpu::put_draw_pixel(int x, int y, uint16_t color) { put_pixel(x, y, dither_color(x, y, color)); }
+
 uint16_t Gpu::pixel(int x, int y) const {
     if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return 0;
     return vram_[size_t(y) * kWidth + size_t(x)];
@@ -44,7 +55,7 @@ void Gpu::fill_rect(int x, int y, int width, int height, uint32_t rgb24) {
 void Gpu::draw_rect(int x, int y, int width, int height, uint16_t color) {
     for (int yy = std::max({0, y, draw_area_y0_}); yy < std::min({kHeight, y + height, draw_area_y1_ + 1}); ++yy)
         for (int xx = std::max({0, x, draw_area_x0_}); xx < std::min({kWidth, x + width, draw_area_x1_ + 1}); ++xx)
-            put_pixel(xx, yy, color);
+            put_draw_pixel(xx, yy, color);
 }
 
 uint16_t Gpu::sample_texture(int u, int v, uint16_t clut, int depth) const {
@@ -100,7 +111,7 @@ void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
         if (!((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) || (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0))) continue;
         auto interp = [&](int shift) { return std::clamp((e0 * channel(c0, shift) + e1 * channel(c1, shift) + e2 * channel(c2, shift)) / area, 0, 255); };
         const uint16_t color = rgb24_to_555(uint32_t(interp(0)) | (uint32_t(interp(8)) << 8) | (uint32_t(interp(16)) << 16));
-        put_pixel(x, y, color);
+        put_draw_pixel(x, y, color);
     }
 }
 
@@ -127,7 +138,39 @@ void Gpu::draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1,
         const int b = std::clamp((e0 * channel(c0, 16) + e1 * channel(c1, 16) + e2 * channel(c2, 16)) / area, 0, 255);
         const int tr = ((texel >> 0) & 31) * r / 255, tg = ((texel >> 5) & 31) * g / 255, tb = ((texel >> 10) & 31) * b / 255;
         texel = uint16_t(tr | (tg << 5) | (tb << 10) | (texel & 0x8000u));
-        put_pixel(x, y, blend_pixel(texel, pixel(x, y)));
+        put_draw_pixel(x, y, blend_pixel(texel, pixel(x, y)));
+    }
+}
+
+void Gpu::draw_textured_triangle_perspective(const PerspectiveVertex& a, const PerspectiveVertex& b,
+                                             const PerspectiveVertex& c, uint16_t clut, int depth) {
+    const int x0 = int(std::lround(a.x)), y0 = int(std::lround(a.y));
+    const int x1 = int(std::lround(b.x)), y1 = int(std::lround(b.y));
+    const int x2 = int(std::lround(c.x)), y2 = int(std::lround(c.y));
+    const int min_x = std::max({0, draw_area_x0_, std::min({x0, x1, x2})});
+    const int max_x = std::min({kWidth - 1, draw_area_x1_, std::max({x0, x1, x2})});
+    const int min_y = std::max({0, draw_area_y0_, std::min({y0, y1, y2})});
+    const int max_y = std::min({kHeight - 1, draw_area_y1_, std::max({y0, y1, y2})});
+    const int area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (area == 0 || a.w == 0 || b.w == 0 || c.w == 0) return;
+    auto ch = [](uint32_t color, int shift) { return float((color >> shift) & 0xffu); };
+    const float rw0 = 1.0f / a.w, rw1 = 1.0f / b.w, rw2 = 1.0f / c.w;
+    for (int y = min_y; y <= max_y; ++y) for (int x = min_x; x <= max_x; ++x) {
+        const int e2 = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+        const int e0 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+        const int e1 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
+        if (!((area > 0 && e0 >= 0 && e1 >= 0 && e2 >= 0) || (area < 0 && e0 <= 0 && e1 <= 0 && e2 <= 0))) continue;
+        const float p0 = float(e0) / area, p1 = float(e1) / area, p2 = float(e2) / area;
+        const float invw = p0 * rw0 + p1 * rw1 + p2 * rw2;
+        const int u = int(std::lround((p0 * a.u * rw0 + p1 * b.u * rw1 + p2 * c.u * rw2) / invw));
+        const int v = int(std::lround((p0 * a.v * rw0 + p1 * b.v * rw1 + p2 * c.v * rw2) / invw));
+        uint16_t texel = sample_texture(u, v, clut, depth);
+        if ((texel & 0x7fffu) == 0) continue;
+        const float r = std::clamp((p0 * ch(a.color, 0) * rw0 + p1 * ch(b.color, 0) * rw1 + p2 * ch(c.color, 0) * rw2) / invw, 0.0f, 255.0f);
+        const float g = std::clamp((p0 * ch(a.color, 8) * rw0 + p1 * ch(b.color, 8) * rw1 + p2 * ch(c.color, 8) * rw2) / invw, 0.0f, 255.0f);
+        const float bl = std::clamp((p0 * ch(a.color, 16) * rw0 + p1 * ch(b.color, 16) * rw1 + p2 * ch(c.color, 16) * rw2) / invw, 0.0f, 255.0f);
+        texel = uint16_t((((texel >> 0) & 31) * int(r) / 255) | ((((texel >> 5) & 31) * int(g) / 255) << 5) | ((((texel >> 10) & 31) * int(bl) / 255) << 10) | (texel & 0x8000u));
+        put_draw_pixel(x, y, blend_pixel(texel, pixel(x, y)));
     }
 }
 
@@ -143,7 +186,7 @@ void Gpu::draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t
         const int w1 = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
         const int w2 = (x0 - x2) * (y - y2) - (y0 - y2) * (x - x2);
         if ((area > 0 && w0 >= 0 && w1 >= 0 && w2 >= 0) ||
-            (area < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0)) put_pixel(x, y, color);
+            (area < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0)) put_draw_pixel(x, y, color);
     }
 }
 
@@ -214,7 +257,7 @@ void Gpu::finish_packet() {
             if ((texel & 0x7fffu) == 0) continue;
             const int dx = x + col + draw_offset_x_, dy = y + row + draw_offset_y_;
             if (dx < draw_area_x0_ || dx > draw_area_x1_ || dy < draw_area_y0_ || dy > draw_area_y1_) continue;
-            put_pixel(dx, dy, blend_pixel(texel, pixel(dx, dy)));
+            put_draw_pixel(dx, dy, blend_pixel(texel, pixel(dx, dy)));
         }
     } else if ((op == 0x24 || op == 0x25 || op == 0x26) && packet_.size() >= 7) {
         int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2);

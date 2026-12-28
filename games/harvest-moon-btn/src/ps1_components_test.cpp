@@ -52,6 +52,15 @@ int main() {
     gpu.write_gp0(70u | (60u << 16)); gpu.write_gp0(65u << 16);
     gpu.write_gp0(60u | (70u << 16)); gpu.write_gp0(65u << 16);
     assert(gpu.pixel(61, 61) == 31);
+    gpu.write_gp0(0xe1000200u); // draw mode: dithering enabled
+    gpu.write_gp0(0x02008080u); gpu.write_gp0(200u | (200u << 16)); gpu.write_gp0(4u | (4u << 16));
+    assert(gpu.pixel(200, 200) != gpu.pixel(201, 200));
+    gpu.write_gp0(0xe1000000u); // disable dithering without clearing VRAM
+    Gpu::PerspectiveVertex pa{220.f, 220.f, 0.f, 0.f, 1.f, 0xffffffu};
+    Gpu::PerspectiveVertex pb{230.f, 220.f, 0.f, 0.f, 2.f, 0xffffffu};
+    Gpu::PerspectiveVertex pc{220.f, 230.f, 0.f, 0.f, 1.f, 0xffffffu};
+    gpu.draw_textured_triangle_perspective(pa, pb, pc, 65, 0);
+    assert(gpu.pixel(221, 221) != 0);
 
     Spu spu;
     const uint8_t sample[] = {127, 127, 127, 127};

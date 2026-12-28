@@ -8,6 +8,7 @@ namespace btn::ps1 {
 
 class Gpu {
 public:
+    struct PerspectiveVertex { float x, y, u, v, w; uint32_t color; };
     static constexpr int kWidth = 1024;
     static constexpr int kHeight = 512;
 
@@ -21,9 +22,13 @@ public:
     const std::array<uint16_t, kWidth * kHeight>& vram() const { return vram_; }
     uint32_t gp1_status() const { return status_; }
     uint64_t command_count() const { return command_count_; }
+    void draw_textured_triangle_perspective(const PerspectiveVertex& a, const PerspectiveVertex& b,
+                                            const PerspectiveVertex& c, uint16_t clut, int depth);
 
 private:
     void put_pixel(int x, int y, uint16_t color);
+    void put_draw_pixel(int x, int y, uint16_t color);
+    uint16_t dither_color(int x, int y, uint16_t color) const;
     void finish_packet();
     void draw_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t color);
     void draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint32_t c0, uint32_t c1, uint32_t c2);
