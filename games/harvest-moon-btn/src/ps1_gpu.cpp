@@ -104,7 +104,7 @@ uint16_t Gpu::sample_texture(int u, int v, uint16_t clut, int depth) const {
 }
 
 uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
-    if ((draw_mode_ & 0x20u) == 0 || (source & 0x8000u) == 0) return source;
+    if ((source & 0x8000u) == 0) return source;
     const int mode = int((draw_mode_ >> 5) & 3u);
     auto c = [](uint16_t x, int shift) { return int((x >> shift) & 31); };
     int r, g, b;
@@ -113,6 +113,23 @@ uint16_t Gpu::blend_pixel(uint16_t source, uint16_t destination) const {
     else if (mode == 2) { r = c(destination, 0) - c(source, 0); g = c(destination, 5) - c(source, 5); b = c(destination, 10) - c(source, 10); }
     else { r = c(destination, 0) + c(source, 0) / 4; g = c(destination, 5) + c(source, 5) / 4; b = c(destination, 10) + c(source, 10) / 4; }
     return uint16_t(std::clamp(r, 0, 31) | (std::clamp(g, 0, 31) << 5) | (std::clamp(b, 0, 31) << 10) | (source & 0x8000u));
+}
+
+uint32_t Gpu::blend_rgb(uint32_t source_rgb, uint16_t source_flags, uint16_t destination) const {
+    const int sr = int(source_rgb & 0xffu), sg = int((source_rgb >> 8) & 0xffu), sb = int((source_rgb >> 16) & 0xffu);
+    const int dr = ((destination >> 0) & 31) * 255 / 31;
+    const int dg = ((destination >> 5) & 31) * 255 / 31;
+    const int db = ((destination >> 10) & 31) * 255 / 31;
+    if ((source_flags & 0x8000u) == 0)
+        return source_rgb | (uint32_t(source_flags & 0x8000u) << 9);
+    const int mode = int((draw_mode_ >> 5) & 3u);
+    int r, g, b;
+    if (mode == 0) { r = (sr + dr) / 2; g = (sg + dg) / 2; b = (sb + db) / 2; }
+    else if (mode == 1) { r = sr + dr; g = sg + dg; b = sb + db; }
+    else if (mode == 2) { r = dr - sr; g = dg - sg; b = db - sb; }
+    else { r = dr + sr / 4; g = dg + sg / 4; b = db + sb / 4; }
+    return uint32_t(std::clamp(r, 0, 255)) | (uint32_t(std::clamp(g, 0, 255)) << 8) |
+           (uint32_t(std::clamp(b, 0, 255)) << 16) | (uint32_t(source_flags & 0x8000u) << 9);
 }
 
 void Gpu::draw_gouraud_triangle(int x0, int y0, int x1, int y1, int x2, int y2,
@@ -158,9 +175,9 @@ void Gpu::draw_textured_triangle(int x0, int y0, int u0, int v0, int x1, int y1,
         const int tr = std::clamp((((texel >> 0) & 31) * 255 / 31) * r / 128, 0, 255);
         const int tg = std::clamp((((texel >> 5) & 31) * 255 / 31) * g / 128, 0, 255);
         const int tb = std::clamp((((texel >> 10) & 31) * 255 / 31) * b / 128, 0, 255);
-        if ((draw_mode_ & 0x20u) && (texel & 0x8000u)) {
-            const uint16_t modulated = rgb24_to_555(uint32_t(tr) << 16 | uint32_t(tg) << 8 | uint32_t(tb)) | (texel & 0x8000u);
-            put_draw_pixel(x, y, blend_pixel(modulated, pixel(x, y)));
+        if (texel & 0x8000u) {
+            const uint32_t blended = blend_rgb(uint32_t(tr) | (uint32_t(tg) << 8) | (uint32_t(tb) << 16), texel, pixel(x, y));
+            put_draw_pixel_rgb(x, y, int(blended & 0xffu), int((blended >> 8) & 0xffu), int((blended >> 16) & 0xffu), uint16_t(blended >> 9));
         } else {
             put_draw_pixel_rgb(x, y, tr, tg, tb, texel & 0x8000u);
         }
@@ -197,9 +214,9 @@ void Gpu::draw_textured_triangle_perspective(const PerspectiveVertex& a, const P
         const int tr = std::clamp((((texel >> 0) & 31) * 255 / 31) * int(r) / 128, 0, 255);
         const int tg = std::clamp((((texel >> 5) & 31) * 255 / 31) * int(g) / 128, 0, 255);
         const int tb = std::clamp((((texel >> 10) & 31) * 255 / 31) * int(bl) / 128, 0, 255);
-        if ((draw_mode_ & 0x20u) && (texel & 0x8000u)) {
-            const uint16_t modulated = rgb24_to_555(uint32_t(tr) << 16 | uint32_t(tg) << 8 | uint32_t(tb)) | (texel & 0x8000u);
-            put_draw_pixel(x, y, blend_pixel(modulated, pixel(x, y)));
+        if (texel & 0x8000u) {
+            const uint32_t blended = blend_rgb(uint32_t(tr) | (uint32_t(tg) << 8) | (uint32_t(tb) << 16), texel, pixel(x, y));
+            put_draw_pixel_rgb(x, y, int(blended & 0xffu), int((blended >> 8) & 0xffu), int((blended >> 16) & 0xffu), uint16_t(blended >> 9));
         } else {
             put_draw_pixel_rgb(x, y, tr, tg, tb, texel & 0x8000u);
         }
@@ -290,7 +307,16 @@ void Gpu::finish_packet() {
             if ((texel & 0x7fffu) == 0) continue;
             const int dx = x + col + draw_offset_x_, dy = y + row + draw_offset_y_;
             if (dx < draw_area_x0_ || dx > draw_area_x1_ || dy < draw_area_y0_ || dy > draw_area_y1_) continue;
-            put_draw_pixel(dx, dy, blend_pixel(texel, pixel(dx, dy)));
+            if (texel & 0x8000u) {
+                const uint32_t source_rgb = uint32_t(((texel >> 0) & 31) * 255 / 31) |
+                    (uint32_t(((texel >> 5) & 31) * 255 / 31) << 8) |
+                    (uint32_t(((texel >> 10) & 31) * 255 / 31) << 16);
+                const uint32_t blended = blend_rgb(source_rgb, texel, pixel(dx, dy));
+                put_draw_pixel_rgb(dx, dy, int(blended & 0xffu), int((blended >> 8) & 0xffu), int((blended >> 16) & 0xffu), uint16_t(blended >> 9));
+            } else {
+                put_draw_pixel_rgb(dx, dy, ((texel >> 0) & 31) * 255 / 31, ((texel >> 5) & 31) * 255 / 31,
+                                   ((texel >> 10) & 31) * 255 / 31, texel & 0x8000u);
+            }
         }
     } else if ((op == 0x24 || op == 0x25 || op == 0x26) && packet_.size() >= 7) {
         int x0, y0, x1, y1, x2, y2; coord(packet_[1], x0, y0); coord(packet_[3], x1, y1); coord(packet_[5], x2, y2);

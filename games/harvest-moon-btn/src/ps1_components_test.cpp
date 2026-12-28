@@ -71,6 +71,24 @@ int main() {
     Gpu::PerspectiveVertex pc{220.f, 230.f, 0.f, 0.f, 1.f, 0xffffffu};
     gpu.draw_textured_triangle_perspective(pa, pb, pc, 65, 0);
     assert(gpu.pixel(221, 221) != 0);
+    const uint32_t semi_texel[] = {0x0000801fu}; // red source with texture ABE bit
+    gpu.dma_upload(0, 0, 1, 1, semi_texel, 1);
+    gpu.write_gp0(0xe6000000u); // disable mask check/set for blend assertions
+    auto draw_semitransparent = [&](int mode) {
+        gpu.fill_rect(400, 400, 1, 1, 0x0000ff); // blue destination
+        gpu.write_gp0(0xe1000100u | (uint32_t(mode) << 5)); // 15-bit texture, ABR mode; texture bit15 enables ABE
+        gpu.write_gp0(0x66000000u); gpu.write_gp0(400u | (400u << 16));
+        gpu.write_gp0(0u); gpu.write_gp0(1u | (1u << 16));
+        return gpu.pixel(400, 400);
+    };
+    const uint16_t abr0 = draw_semitransparent(0);
+    assert((abr0 & 31u) >= 14u && ((abr0 >> 10) & 31u) >= 14u);
+    const uint16_t abr1 = draw_semitransparent(1);
+    assert((abr1 & 31u) == 31u && ((abr1 >> 10) & 31u) == 31u);
+    const uint16_t abr2 = draw_semitransparent(2);
+    assert((abr2 & 31u) == 0u && ((abr2 >> 10) & 31u) == 31u);
+    const uint16_t abr3 = draw_semitransparent(3);
+    assert((abr3 & 31u) >= 6u && ((abr3 >> 10) & 31u) == 31u);
 
     Spu spu;
     const uint8_t sample[] = {127, 127, 127, 127};

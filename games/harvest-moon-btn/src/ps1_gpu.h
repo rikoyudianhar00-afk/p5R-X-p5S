@@ -39,6 +39,7 @@ private:
     void draw_rect(int x, int y, int width, int height, uint16_t color, bool apply_mask = true);
     uint16_t sample_texture(int u, int v, uint16_t clut, int depth) const;
     uint16_t blend_pixel(uint16_t source, uint16_t destination) const;
+    uint32_t blend_rgb(uint32_t source_rgb, uint16_t source_flags, uint16_t destination) const;
     std::array<uint16_t, kWidth * kHeight> vram_{};
     uint32_t status_ = 0x1C000000u;
     uint64_t command_count_ = 0;
